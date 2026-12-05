@@ -53,7 +53,7 @@ COMMON_SOURCE_IDS = {
 
 MANUAL_PREFIXES = {"DBS", "CLI", "SEC", "KOO"}
 CONFIRM_PREFIXES = {"TAB", "IDX", "UPG"}
-CONFIRM_IDS = {"G.DEL.02", "G.UPG.09"}
+CONFIRM_IDS = {"G.DEL.02", "G.UPG.09", "G.KOO.06"}
 REFERENCE_IDS = {"G.FMT.08"}
 RECOMMENDATION_IDS = {
     "G.FMT.02", "G.FMT.03", "G.FMT.07", "G.IDX.09", "G.IDX.10", "G.NAM.05",
@@ -85,7 +85,7 @@ PORTABLE_OVERRIDES = {
     "G.KOO.01": "开发阶段必须归档增量升级 SQL，并与已批准的数据模型设计保持一致。",
     "G.KOO.02": "版本封版后必须按基线、升级、回滚和可选环境定制四类目录归档 SQL；文件名和执行顺序必须可确定。",
     "G.KOO.05": "修改项目声明的系统配置表时，必须显式写出环境级配置标志，不得依赖隐式默认值。",
-    "G.KOO.06": "禁止删除表、字段及项目声明的受保护配置数据。",
+    "G.KOO.06": "禁止删除表、字段及项目声明的受保护配置数据。同批正常逆操作沿用已验证的往返证据。受控永久退役仅按 references/controlled-retirement.md 记录的精确批准范围例外：明确对象与不可逆数据影响、授权目标身份和前置状态、停止全部访问者、删除前守卫、同库前向重跑、范围外持久数据保护及可信回执均不可缺少；缺任何证据仍 Block。该例外不允许清空未声明业务数据或免除其它 SQL 规则。",
     "G.KOO.07": "使用平台加密组件写入的数据必须验证能够按授权路径正确解密。",
     "G.KOO.09": "设计阶段完成表设计后，必须执行项目批准的数据模型规范检查。",
     "G.DEL.01": "DELETE 语句必须带能够限定目标行的 WHERE 条件。是否命中主键或索引属于执行计划评审建议，不改变缺少 WHERE 时的 Block。",
