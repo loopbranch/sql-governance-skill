@@ -62,6 +62,12 @@ class RuleCatalogTest(unittest.TestCase):
         self.assertEqual("mandatory", self.mysql_rules["MYSQL-ENC-001"]["level"])
         self.assertEqual("prohibition", self.rules["G.TAB.06"]["level"])
 
+    def test_retirement_policy_survives_reimport_and_requires_confirmation(self) -> None:
+        generated = import_standard.parse_clauses("### G.KOO.06 禁止删除结构\n禁止删除表和字段。\n")
+        self.assertEqual(self.rules["G.KOO.06"]["condition"], generated[0]["condition"])
+        self.assertTrue(generated[0]["confirmation_required"])
+        self.assertTrue(self.rules["G.KOO.06"]["confirmation_required"])
+
     def test_dialect_differences_are_not_kept_as_common_rules(self) -> None:
         split_sources = {
             source for rule in self.mysql_rules.values() for source in rule["source"]

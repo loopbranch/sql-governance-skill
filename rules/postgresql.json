@@ -686,7 +686,7 @@
       "dialects": [
         "postgresql"
       ],
-      "condition": "PostgreSQL 16 使用 ALTER TABLE old RENAME TO quarantined；依赖对象按 OID 继续关联，仍需评估名称引用与 search_path。",
+      "condition": "PostgreSQL 16 默认使用 ALTER TABLE old RENAME TO quarantined 观察；依赖按 OID 继续关联，需评估名称引用与 search_path。仅在 references/controlled-retirement.md 所述受控永久退役中，精确批准记录已明确直接删除且访问者全部停止、依赖核定、前置守卫和范围外数据验证齐备时，可按永久退役终态检查，不要求改名观察；未明确批准或证据不足仍适用默认要求。",
       "check": {
         "kind": "hybrid",
         "detector": "按方言语法静态筛查，并结合版本、schema 或执行上下文确认。"
