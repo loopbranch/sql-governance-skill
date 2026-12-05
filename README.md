@@ -63,7 +63,9 @@ git submodule update --init --recursive
 - 确认附件内容及衍生规则的公开授权，移除内网链接、个人数据和敏感信息；
 - 配置分支保护：规则变更必须 PR、至少一名规则所有者审批、状态检查通过；
 - 创建 `CODEOWNERS`（按组织账号填写）并启用签名 tag；
-- 本次破坏性升级在合并后发布 `v2.0.0`，发布说明引用 `CHANGELOG.md`。
+- 发布版本、校验、审批和可信签名要求见[发布清单](references/release-checklist.md)，发布说明引用 `CHANGELOG.md`。
+
+`VERSION` 是源码准备的发行版本；只有签名 tag 和正式 GitHub Release 均完成后，消费方才可按发布版本升级。规则 JSON 的 `schema_version`/`catalog_version` 表示文件格式，与发行版本独立。
 
 ## 设计边界
 

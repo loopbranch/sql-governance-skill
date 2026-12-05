@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-05
+
+本节为发布准备；正式生效以已验证的签名 tag 和 GitHub Release 为准。
+
 ### Added
 
 - 禁止通过 `TRUNCATE` 清除表数据。MySQL 与 PostgreSQL 的静态门禁新增阻断规则，属于 MAJOR 变更。
@@ -11,10 +15,11 @@
 - PostgreSQL 归档 SQL 新增 `--archived-sql` 静态阻断无保护的新增列。归档门禁通过 `--archive-replay-evidence` 强制校验整批 SQL 同库重跑和结构及数据快照，缺证据、失败或快照不一致均阻断。新增 Block 属于 MAJOR 变更。
 
 - 支持按批次读取可信迁移往返回执，对已经验证且定位明确的回滚逆操作单独判定。
+- 指定规则所有者，明确发布审批、规则校验和可信签名流程。
 
 ### Changed
 
-- 增加精确批准的受控永久退役路径：保留目标身份、删除前守卫、同库前向重跑和范围外数据保护，不要求该批次反向制品；仅 PostgreSQL-UPG-002 明确支持免改名观察，其他方言规则不豁免。普通批次与静态规则保持原强度。该变更修改既有规则语义，按本仓约定准备为 MAJOR 更新，尚未发布。
+- 增加精确批准的受控永久退役路径：保留目标身份、删除前守卫、同库前向重跑和范围外数据保护，不要求该批次反向制品；仅 PostgreSQL-UPG-002 明确支持免改名观察，其他方言规则不豁免。普通批次与静态规则保持原强度。该变更修改既有规则语义，按本仓约定为 MAJOR 更新。
 
 - MySQL 和 PostgreSQL 的服务隔离规则明确由部署或连接配置提供数据库、账号、schema 和搜索路径，并更新示例。
 - 新增归档 SQL 人工 Block 门禁，禁止在文件内指定目标环境。新增阻断条件属于 MAJOR 变更。
@@ -68,6 +73,7 @@
 - git submodule 引入、克隆、升级、锁定、回退及多仓库一致性说明。
 - 规则目录校验脚本，以及可对高置信 Block 返回非零退出码的静态 SQL 门禁脚本；均无第三方依赖。
 
-[Unreleased]: https://github.com/loopbranch/sql-governance-skill/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/v1.0.0...v2.0.0
+[Unreleased]: https://github.com/loopbranch/sql-governance-skill/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/3600e8a01cd2f9b6531f60e20ab62448d86e63f5...v3.0.0
+[2.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/v1.0.0...3600e8a01cd2f9b6531f60e20ab62448d86e63f5
 [1.0.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v1.0.0
