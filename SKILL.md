@@ -47,7 +47,7 @@ metadata:
 4. 确认后仅在已确认范围内继续；范围、对象、风险或实施方式变化时重新确认。
 5. 按 Block、Warn、Info 输出方案期意见，使用 [templates/design-review.md](templates/design-review.md)。Block 未清零不得宣告方案合规。
 
-开发者确认不是对规则违规的豁免。确认后仍须修复 Block；只有规则自身声明的例外且证据充分时，才可记录 `exception`。明确要求永久退役的批次按 [受控永久退役](references/controlled-retirement.md) 收集批准和前向证据；消费方须锁定已正式发布的规则支持，不能把本地草案当作通过。
+开发者确认不是对规则违规的豁免。确认后仍须修复 Block；只有规则自身声明的例外且证据充分时，才可记录 `exception`。明确要求永久退役的批次按 [受控永久退役](references/controlled-retirement.md) 收集批准和前向证据；消费方须锁定已正式发布的规则支持，不能把本地草案当作通过。未上线 PostgreSQL 指定表的直接删除仅在受控永久退役条款要求的明确执行批准及证据齐备后实施；缺批准保持 Block。
 
 ## 场景二：检视、CodeCheck、提交与 PR 门禁
 
