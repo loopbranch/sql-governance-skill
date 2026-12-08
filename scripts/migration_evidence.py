@@ -178,7 +178,7 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             display, sql, dialect = selected[file]
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
-            if file.parent.parent.name in ("upgrade", "rollback") and re.fullmatch(r"\d{8}", file.parent.name):
+            if file.parent.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", file.parent.name):
                 dates.add((file.parent.name, file.parent.parent.name))
             covered.add(file)
         if len(dates) > 1:

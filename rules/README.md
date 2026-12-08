@@ -53,4 +53,4 @@
 
 `source` 仅用于追溯，不代表公共仓库可以转载受限原文。发布前应由规范所有者确认授权和脱敏范围。
 
-对 upgrade/YYYYMMDD 或 rollback/YYYYMMDD 的批次，回执额外提供 history 数组，包含 previous 和一个或多个 applied 起点。每项记录 date、direction、role、原批次 batch、备份 backup_sha256、来源 provenance、恢复起点 start 及连续两次执行的 runs。成功用例 outcome 为 applied；受保护回滚使用 rejected-unchanged 并提供具体 guard，起点和两次结果必须一致。批次顶层 runs 必须来自一个成功的历史用例。
+对 upgrade 或 rollback 下按 YYYYMMDD 或 vMMDD 归档的批次，回执额外提供 history 数组，包含 previous 和一个或多个 applied 起点。每项记录 date、direction、role、原批次 batch、备份 backup_sha256、来源 provenance、恢复起点 start 及连续两次执行的 runs。成功用例 outcome 为 applied；受保护回滚使用 rejected-unchanged 并提供具体 guard，起点和两次结果必须一致。批次顶层 runs 必须来自一个成功的历史用例。
