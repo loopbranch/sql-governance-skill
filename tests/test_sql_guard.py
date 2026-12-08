@@ -68,7 +68,7 @@ class SqlGuardTest(unittest.TestCase):
         from migration_evidence import read_archive_replay_receipt
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            sql = root / "rollback/20261203/ddl.sql"
+            sql = (root / "rollback/20261203/ddl.sql").resolve()
             sql.parent.mkdir(parents=True)
             sql.write_text("SELECT 1;", encoding="utf-8")
             selected = {sql: (str(sql), "SELECT 1;", "postgresql")}
