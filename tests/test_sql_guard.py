@@ -63,6 +63,33 @@ class SqlGuardTest(unittest.TestCase):
                     path.write_text(json.dumps({**receipt, "batches": changed}), encoding="utf-8")
                     self.assertEqual(1, result(args))
 
+    def test_dated_replay_requires_distinct_previous_and_applied_backups(self) -> None:
+        sys.path.insert(0, str(MODULE_PATH.parent))
+        from migration_evidence import read_archive_replay_receipt
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sql = (root / "rollback/20261203/ddl.sql").resolve()
+            sql.parent.mkdir(parents=True)
+            sql.write_text("SELECT 1;", encoding="utf-8")
+            selected = {sql: (str(sql), "SELECT 1;", "postgresql")}
+            state = {"database": "copy", "success": True, "schema_sha256": "a"*64, "data_sha256": "b"*64}
+            runs = [state, state]
+            batch = {"dialect": "postgresql", "files": [{"path": str(sql), "sha256": sha256(sql.read_bytes()).hexdigest()}], "runs": runs}
+            previous = {"date": "20261203", "direction": "rollback", "role": "previous", "batch": "V06",
+                        "backup_sha256": "c"*64, "provenance": "V06 backup", "start": state, "runs": runs, "outcome": "applied"}
+            applied = {**previous, "role": "applied", "batch": "V07", "backup_sha256": "d"*64, "outcome": "rejected-unchanged", "guard": "u07"}
+            path = root / "receipt.json"
+            def check(cases):
+                path.write_text(json.dumps({"version": 1, "batches": [{**batch, "history": cases}]}), encoding="utf-8")
+                return read_archive_replay_receipt(str(path), selected)
+            self.assertEqual(check([previous, applied]), {sql})
+            for invalid in ([], [previous], [previous, {**applied, "date": "20261202"}],
+                            [previous, {**applied, "backup_sha256": previous["backup_sha256"]}],
+                            [previous, {**applied, "start": {**state, "data_sha256": "0"*64}}],
+                            [previous, {**applied, "guard": ""}]):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    check(invalid)
+
     def test_archived_postgresql_add_column_requires_replay_protection(self) -> None:
         for sql, blocked in (
             ("ALTER TABLE t_project ADD COLUMN template_id character varying(128);", True),

@@ -103,6 +103,45 @@ def read_rollback_receipt(path: str, selected: dict[Path, tuple[str, str, str]])
     return operations
 
 
+def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
+    cases = batch.get("history")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError(f"{date}: missing historical backups")
+    roles = []
+    digests = set()
+    successful_pair = False
+    for case in cases:
+        if not isinstance(case, dict) or case.get("date") != date or case.get("direction") != direction:
+            raise ValueError(f"{date}: incorrect historical batch or direction")
+        role = case.get("role")
+        digest = case.get("backup_sha256")
+        if (role not in ("previous", "applied") or not isinstance(digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest) or digest in digests
+                or not isinstance(case.get("provenance"), str) or not case["provenance"].strip()
+                or not isinstance(case.get("batch"), str) or not case["batch"].strip()):
+            raise ValueError(f"{date}: invalid historical source")
+        digests.add(digest)
+        roles.append(role)
+        runs, start = case.get("runs"), case.get("start")
+        if not isinstance(runs, list) or len(runs) != 2 or runs[0] != runs[1]:
+            raise ValueError(f"{date}: historical replay differs across runs")
+        for state in (start, runs[0]):
+            if (not isinstance(state, dict) or state.get("success") is not True
+                    or not isinstance(state.get("database"), str) or not state["database"].strip()
+                    or not all(isinstance(state.get(k), str) and re.fullmatch(r"[0-9a-f]{64}", state[k])
+                               for k in ("schema_sha256", "data_sha256"))):
+                raise ValueError(f"{date}: incomplete historical snapshot")
+        if start["database"] != runs[0]["database"]:
+            raise ValueError(f"{date}: database changed during historical replay")
+        if case.get("outcome") == "applied":
+            successful_pair |= runs == batch["runs"]
+        elif (direction != "rollback" or case.get("outcome") != "rejected-unchanged"
+              or not isinstance(case.get("guard"), str) or not case["guard"].strip() or runs[0] != start):
+            raise ValueError(f"{date}: invalid historical refusal")
+    if roles.count("previous") != 1 or "applied" not in roles or not successful_pair:
+        raise ValueError(f"{date}: missing previous, already-applied, or successful history")
+
+
 def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, str]]) -> set[Path]:
     """Validate file coverage and two consecutive snapshots from a trusted runner."""
     document = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -129,6 +168,7 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
                 raise ValueError(f"{label}: unsuccessful run or incomplete snapshot")
         if any(runs[0][key] != runs[1][key] for key in ("database", *hashes)):
             raise ValueError(f"{label}: database, schema or data differs across runs")
+        dates = set()
         for member in files:
             if not isinstance(member, dict) or not isinstance(member.get("path"), str) or not member["path"].strip():
                 raise ValueError(f"{label}: invalid file")
@@ -138,5 +178,11 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             display, sql, dialect = selected[file]
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
+            if file.parent.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", file.parent.name):
+                dates.add((file.parent.name, file.parent.parent.name))
             covered.add(file)
+        if len(dates) > 1:
+            raise ValueError(f"{label}: mixed historical batches")
+        for date, direction in dates:
+            validate_historical_cases(batch, date, direction)
     return covered
