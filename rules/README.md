@@ -57,4 +57,6 @@
 
 首版没有前一发布版时，初始化来源仍编码为 `role: "previous"`，`batch: "initial"`，不是新增 `initial` 角色。`date` 为该首版归档日期，`direction` 为实际受验方向；首版回滚样本从该初始化来源先执行首版升级，再记录连续回滚前的 start；`backup_sha256`、`start`、两次 `runs` 和来源字段仍必填。若源于派生副本，`provenance` 记录原备份摘要、派生脚本提交和摘要；同批仍另有 `role: "applied"` 的旧同日样本。普通前版使用其实际批次。回归正反例见 `tests/test_historical_evidence.py`。
 
-路径识别覆盖调用工作目录内日版目录下的嵌套文件，不使用项目外的检出父目录。归档文件必须位于调用根内；使用外部绝对路径时先切到该项目根调用，根外文件拒绝。初始化来源不能使用 applied 角色冒充旧同日已执行库。历史起点和两次运行的 `success` 必须为 JSON 布尔 true；状态比较只使用 `database`、`schema_sha256`、`data_sha256`，运行序号、采集时间等额外元数据不影响判等，不能以数值 1 代替 true。
+路径识别覆盖稳定项目根内的嵌套文件。默认查找最近的 `.git` 工作区标记（支持 worktree 文件），从项目根、upgrade/rollback 或日版子目录调用时使用同一项目根，不把 Git 根外的检出父目录当成归档。非 Git 工程无歧义时以调用目录为根；调用目录或其祖先出现 upgrade/rollback 时必须用 `--archive-root <项目根>` 明确，不能静默按普通文件放行。显式根须为已有目录；Git 工程须等于该工作区根。成员文件必须位于根内，否则拒绝。
+
+初始化来源不能使用 applied 角色冒充旧同日已执行库。历史起点和两次运行的 `success` 必须为 JSON 布尔 true；状态比较只使用 `database`、`schema_sha256`、`data_sha256`，运行序号、采集时间等额外元数据不影响判等，不能以数值 1 代替 true。

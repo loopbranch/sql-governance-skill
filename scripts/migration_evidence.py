@@ -151,7 +151,24 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
         raise ValueError(f"{date}: missing previous, already-applied, or successful history")
 
 
-def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, str]]) -> set[Path]:
+def archive_project_root(explicit: str | None = None) -> Path:
+    anchor = Path(explicit).resolve() if explicit is not None else Path.cwd().resolve()
+    if not anchor.is_dir():
+        raise ValueError("archive root must be an existing project directory")
+    for parent in (anchor, *anchor.parents):
+        if (parent / ".git").exists():
+            if explicit is not None and anchor != parent:
+                raise ValueError("archive root must be the Git worktree root")
+            return parent
+    if explicit is None:
+        for parent in (anchor, *anchor.parents):
+            if parent.name in ("upgrade", "rollback"):
+                raise ValueError("ambiguous non-Git invocation; declare --archive-root")
+    return anchor
+
+
+def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, str]], *,
+                                archive_root: str | None = None) -> set[Path]:
     """Validate file coverage and two consecutive snapshots from a trusted runner."""
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
@@ -159,7 +176,7 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
     batches = document.get("batches")
     if not isinstance(batches, list) or not batches:
         raise ValueError("archive replay receipt is missing batches")
-    archive_root = Path.cwd().resolve()
+    project_root = archive_project_root(archive_root)
     covered: set[Path] = set()
     for index, batch in enumerate(batches, 1):
         label = f"archive replay batch {index}"
@@ -189,7 +206,7 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
             try:
-                relative = file.relative_to(archive_root)
+                relative = file.relative_to(project_root)
             except ValueError as error:
                 raise ValueError(f"{label}: archived file is outside the invocation root: {display}") from error
             for ancestor in relative.parents:

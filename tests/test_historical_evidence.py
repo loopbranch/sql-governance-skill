@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,10 +12,12 @@ from migration_evidence import read_archive_replay_receipt
 
 
 class HistoricalEvidenceTest(unittest.TestCase):
-    def check_receipt(self, mutate, nested=False, outer_dated=False):
+    def check_receipt(self, mutate, nested=False, outer_dated=False, subdirectory=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'upgrade/20261203/repo' if outer_dated else Path(directory)
             root.mkdir(parents=True, exist_ok=True)
+            if outer_dated or subdirectory:
+                (root / ".git").mkdir()
             relative = 'rollback/manual/one.sql' if outer_dated else ('upgrade/20261203/schema/ddl.sql' if nested else 'upgrade/20261203/ddl.sql')
             path = root / relative
             path.parent.mkdir(parents=True)
@@ -32,7 +35,7 @@ class HistoricalEvidenceTest(unittest.TestCase):
             receipt.write_text(json.dumps({'version': 1, 'batches': [batch]}))
             prior = Path.cwd()
             try:
-                os.chdir(root)
+                os.chdir(path.parent if subdirectory == "date" else root / "upgrade" if subdirectory else root)
                 return read_archive_replay_receipt(str(receipt), {path.resolve(): (str(path), path.read_text(), 'postgresql')})
             finally:
                 os.chdir(prior)
@@ -72,3 +75,45 @@ class HistoricalEvidenceTest(unittest.TestCase):
             batch['history'][1]['batch'] = 'initial'
         with self.assertRaises(ValueError):
             self.check_receipt(wrong)
+
+    def test_git_project_root_is_stable_from_archive_subdirectories(self):
+        for subdirectory in ('direction', 'date'):
+            with self.subTest(subdirectory=subdirectory), self.assertRaises(ValueError):
+                self.check_receipt(lambda batch: batch.pop('history'), subdirectory=subdirectory)
+
+    def test_cli_root_and_subdirectories_reject_missing_dated_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            source = root / 'upgrade/20261203/schema/ddl.sql'
+            source.parent.mkdir(parents=True)
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            for dialect in ('mysql', 'postgresql'):
+                command = self.cli_receipt(root, source, dialect)
+                for cwd in (root, root / 'upgrade', source.parent.parent, source.parent):
+                    with self.subTest(dialect=dialect, cwd=cwd):
+                        result = subprocess.run(command, cwd=cwd, capture_output=True)
+                        self.assertEqual(1, result.returncode, result.stdout)
+
+    def test_non_git_ambiguous_invocation_can_bind_an_explicit_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'one.sql'
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            cwd = root / 'upgrade/20261203/schema'
+            cwd.mkdir(parents=True)
+            command = self.cli_receipt(root, source, 'postgresql')
+            self.assertEqual(1, subprocess.run(command, cwd=cwd, capture_output=True).returncode)
+            result = subprocess.run(command + ['--archive-root', str(root)], cwd=cwd, capture_output=True)
+            self.assertEqual(0, result.returncode, result.stdout)
+
+    @staticmethod
+    def cli_receipt(root, source, dialect):
+        state = {'database': 'copy', 'success': True, 'schema_sha256': 'a'*64, 'data_sha256': 'b'*64}
+        batch = {'dialect': dialect, 'files': [{'path': str(source), 'sha256': sha256(source.read_bytes()).hexdigest()}],
+                 'runs': [state, state]}
+        receipt = root / 'cli.json'
+        receipt.write_text(json.dumps({'version': 1, 'batches': [batch]}))
+        script = Path(__file__).resolve().parents[1] / 'scripts/sql_guard.py'
+        return [sys.executable, str(script), '--dialect', dialect, '--archived-sql',
+                '--archive-replay-evidence', str(receipt), str(source)]
