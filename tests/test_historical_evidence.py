@@ -142,6 +142,22 @@ class HistoricalEvidenceTest(unittest.TestCase):
                             result = subprocess.run(command, cwd=root, capture_output=True)
                             self.assertEqual(1, result.returncode, result.stdout)
 
+    def test_duplicate_physical_inputs_cannot_hide_a_dated_alias(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            source = root / 'one.sql'
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            alias = root / 'upgrade/20261203/one.sql'
+            alias.parent.mkdir(parents=True)
+            alias.symlink_to(source)
+            for dialect in ('mysql', 'postgresql'):
+                for entries in ((alias, source), (source, alias)):
+                    with self.subTest(dialect=dialect, entries=entries):
+                        command = self.cli_receipt(root, source, dialect)
+                        result = subprocess.run(command[:-1] + list(map(str, entries)), cwd=root, capture_output=True)
+                        self.assertEqual(1, result.returncode, result.stdout)
+
     @staticmethod
     def cli_receipt(root, source, dialect):
         state = {'database': 'copy', 'success': True, 'schema_sha256': 'a'*64, 'data_sha256': 'b'*64}

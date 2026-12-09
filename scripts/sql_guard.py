@@ -811,7 +811,9 @@ def main() -> int:
         covered = set()
         problem = "Missing verified same-database replay evidence"
         selected = {Path(file).resolve(): (file, sql, dialects[file]) for file, sql in inputs if file != "<stdin>"}
-        if args.archive_replay_evidence:
+        if len(selected) != sum(file != "<stdin>" for file, _ in inputs):
+            problem = "Duplicate archive inputs resolve to the same file"
+        elif args.archive_replay_evidence:
             try:
                 covered = read_archive_replay_receipt(args.archive_replay_evidence, selected, archive_root=args.archive_root)
             except (OSError, ValueError) as error:
