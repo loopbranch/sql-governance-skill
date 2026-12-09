@@ -107,6 +107,41 @@ class HistoricalEvidenceTest(unittest.TestCase):
             result = subprocess.run(command + ['--archive-root', str(root)], cwd=cwd, capture_output=True)
             self.assertEqual(0, result.returncode, result.stdout)
 
+    def test_explicit_root_cannot_enlarge_current_git_worktree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outside = Path(directory)
+            root = outside / 'repo'
+            root.mkdir()
+            (root / '.git').mkdir()
+            source = outside / 'one.sql'
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            for dialect in ('mysql', 'postgresql'):
+                command = self.cli_receipt(outside, source, dialect)
+                result = subprocess.run(command + ['--archive-root', str(outside)], cwd=root, capture_output=True)
+                self.assertEqual(1, result.returncode, result.stdout)
+
+    def test_dated_symlink_cannot_be_covered_as_an_ordinary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            ordinary = root / 'ordinary'
+            ordinary.mkdir()
+            source = ordinary / 'one.sql'
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            date = root / 'upgrade/v0102'
+            date.mkdir(parents=True)
+            (date / 'file.sql').symlink_to(source)
+            (date / 'sub').symlink_to(ordinary, target_is_directory=True)
+            (date / 'project').symlink_to(root, target_is_directory=True)
+            for dialect in ('mysql', 'postgresql'):
+                for entry in (date / 'file.sql', date / 'sub/one.sql', date / 'project/ordinary/one.sql'):
+                    for member in (source, entry):
+                        with self.subTest(dialect=dialect, entry=entry, member=member):
+                            command = self.cli_receipt(root, member, dialect)
+                            command[-1] = str(entry)
+                            result = subprocess.run(command, cwd=root, capture_output=True)
+                            self.assertEqual(1, result.returncode, result.stdout)
+
     @staticmethod
     def cli_receipt(root, source, dialect):
         state = {'database': 'copy', 'success': True, 'schema_sha256': 'a'*64, 'data_sha256': 'b'*64}

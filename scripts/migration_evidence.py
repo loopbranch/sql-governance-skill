@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -151,20 +152,40 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
         raise ValueError(f"{date}: missing previous, already-applied, or successful history")
 
 
-def archive_project_root(explicit: str | None = None) -> Path:
-    anchor = Path(explicit).resolve() if explicit is not None else Path.cwd().resolve()
-    if not anchor.is_dir():
-        raise ValueError("archive root must be an existing project directory")
+def git_worktree_root(anchor: Path) -> Path | None:
     for parent in (anchor, *anchor.parents):
         if (parent / ".git").exists():
-            if explicit is not None and anchor != parent:
-                raise ValueError("archive root must be the Git worktree root")
             return parent
+    return None
+
+
+def archive_project_root(explicit: str | None = None) -> Path:
+    invocation = Path.cwd().resolve()
+    anchor = Path(explicit).resolve() if explicit is not None else invocation
+    if not anchor.is_dir():
+        raise ValueError("archive root must be an existing project directory")
+    workspace = git_worktree_root(invocation) or git_worktree_root(anchor)
+    if workspace is not None:
+        if explicit is not None and anchor != workspace:
+            raise ValueError("archive root must be the current Git worktree root")
+        return workspace
     if explicit is None:
         for parent in (anchor, *anchor.parents):
             if parent.name in ("upgrade", "rollback"):
                 raise ValueError("ambiguous non-Git invocation; declare --archive-root")
     return anchor
+
+
+def archive_relative_path(path: Path, project_root: Path) -> Path:
+    entry = Path(os.path.abspath(path))
+    if entry.resolve() != path.resolve() or not entry.is_file():
+        raise ValueError("archived entry must identify an existing ordinary file")
+    for ancestor in (entry, *entry.parents):
+        if ancestor.is_symlink():
+            raise ValueError("archived entry cannot use symbolic links")
+        if ancestor.resolve() == project_root:
+            return entry.relative_to(ancestor)
+    raise ValueError("archived entry is outside the project root")
 
 
 def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, str]], *,
@@ -206,9 +227,12 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
             try:
-                relative = file.relative_to(project_root)
+                file.relative_to(project_root)
+                relative = archive_relative_path(Path(display), project_root)
+                if archive_relative_path(Path(member["path"]), project_root) != relative:
+                    raise ValueError("receipt and scanned entry identities differ")
             except ValueError as error:
-                raise ValueError(f"{label}: archived file is outside the invocation root: {display}") from error
+                raise ValueError(f"{label}: invalid archived entry {display}: {error}") from error
             for ancestor in relative.parents:
                 if ancestor.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", ancestor.name):
                     dates.add((ancestor.name, ancestor.parent.name))
