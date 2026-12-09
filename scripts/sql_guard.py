@@ -757,6 +757,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--migration-evidence", help="Trusted migration-test receipt for the scanned batch")
     parser.add_argument("--archived-sql", action="store_true", help="Require static checks and trusted replay evidence for archived SQL")
+    parser.add_argument("--archive-root", help="Stable project root for archived SQL; default is the nearest Git worktree root")
     parser.add_argument("--archive-replay-evidence", help="Trusted receipt of two consecutive executions covering all archived inputs")
     return parser.parse_args()
 
@@ -810,9 +811,11 @@ def main() -> int:
         covered = set()
         problem = "Missing verified same-database replay evidence"
         selected = {Path(file).resolve(): (file, sql, dialects[file]) for file, sql in inputs if file != "<stdin>"}
-        if args.archive_replay_evidence:
+        if len(selected) != sum(file != "<stdin>" for file, _ in inputs):
+            problem = "Duplicate archive inputs resolve to the same file"
+        elif args.archive_replay_evidence:
             try:
-                covered = read_archive_replay_receipt(args.archive_replay_evidence, selected)
+                covered = read_archive_replay_receipt(args.archive_replay_evidence, selected, archive_root=args.archive_root)
             except (OSError, ValueError) as error:
                 problem = f"Invalid archive replay evidence: {error}"
         for file, _ in inputs:

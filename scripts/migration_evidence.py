@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -103,6 +104,15 @@ def read_rollback_receipt(path: str, selected: dict[Path, tuple[str, str, str]])
     return operations
 
 
+def historical_state(state: dict, date: str) -> tuple[str, str, str]:
+    if (not isinstance(state, dict) or state.get("success") is not True
+            or not isinstance(state.get("database"), str) or not state["database"].strip()
+            or not all(isinstance(state.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", state[key])
+                       for key in ("schema_sha256", "data_sha256"))):
+        raise ValueError(f"{date}: incomplete historical snapshot")
+    return state["database"], state["schema_sha256"], state["data_sha256"]
+
+
 def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
     cases = batch.get("history")
     if not isinstance(cases, list) or not cases:
@@ -115,6 +125,8 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
             raise ValueError(f"{date}: incorrect historical batch or direction")
         role = case.get("role")
         digest = case.get("backup_sha256")
+        if role == "applied" and case.get("batch") == "initial":
+            raise ValueError(f"{date}: initial source cannot be already-applied history")
         if (role not in ("previous", "applied") or not isinstance(digest, str)
                 or not re.fullmatch(r"[0-9a-f]{64}", digest) or digest in digests
                 or not isinstance(case.get("provenance"), str) or not case["provenance"].strip()
@@ -123,26 +135,69 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
         digests.add(digest)
         roles.append(role)
         runs, start = case.get("runs"), case.get("start")
-        if not isinstance(runs, list) or len(runs) != 2 or runs[0] != runs[1]:
+        if not isinstance(runs, list) or len(runs) != 2:
+            raise ValueError(f"{date}: historical replay requires two runs")
+        initial = historical_state(start, date)
+        snapshots = [historical_state(run, date) for run in runs]
+        if snapshots[0] != snapshots[1]:
             raise ValueError(f"{date}: historical replay differs across runs")
-        for state in (start, runs[0]):
-            if (not isinstance(state, dict) or state.get("success") is not True
-                    or not isinstance(state.get("database"), str) or not state["database"].strip()
-                    or not all(isinstance(state.get(k), str) and re.fullmatch(r"[0-9a-f]{64}", state[k])
-                               for k in ("schema_sha256", "data_sha256"))):
-                raise ValueError(f"{date}: incomplete historical snapshot")
-        if start["database"] != runs[0]["database"]:
+        if initial[0] != snapshots[0][0]:
             raise ValueError(f"{date}: database changed during historical replay")
         if case.get("outcome") == "applied":
-            successful_pair |= runs == batch["runs"]
+            successful_pair |= snapshots == [historical_state(run, date) for run in batch["runs"]]
         elif (direction != "rollback" or case.get("outcome") != "rejected-unchanged"
-              or not isinstance(case.get("guard"), str) or not case["guard"].strip() or runs[0] != start):
+              or not isinstance(case.get("guard"), str) or not case["guard"].strip() or snapshots[0] != initial):
             raise ValueError(f"{date}: invalid historical refusal")
     if roles.count("previous") != 1 or "applied" not in roles or not successful_pair:
         raise ValueError(f"{date}: missing previous, already-applied, or successful history")
 
 
-def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, str]]) -> set[Path]:
+def git_worktree_root(anchor: Path) -> Path | None:
+    for parent in (anchor, *anchor.parents):
+        if (parent / ".git").exists():
+            return parent
+    return None
+
+
+def archive_project_root(explicit: str | None = None) -> Path:
+    invocation = Path.cwd().resolve()
+    anchor = Path(explicit).resolve() if explicit is not None else invocation
+    if not anchor.is_dir():
+        raise ValueError("archive root must be an existing project directory")
+    workspace = git_worktree_root(invocation) or git_worktree_root(anchor)
+    if workspace is not None:
+        if explicit is not None and anchor != workspace:
+            raise ValueError("archive root must be the current Git worktree root")
+        return workspace
+    if explicit is None:
+        for parent in (anchor, *anchor.parents):
+            if parent.name in ("upgrade", "rollback"):
+                raise ValueError("ambiguous non-Git invocation; declare --archive-root")
+    return anchor
+
+
+def archive_relative_path(path: Path, project_root: Path, directory_entries: dict[Path, set[str]]) -> Path:
+    entry = Path(os.path.abspath(path))
+    if entry.resolve() != path.resolve() or not entry.is_file():
+        raise ValueError("archived entry must identify an existing ordinary file")
+    for ancestor in (entry, *entry.parents):
+        if ancestor.is_symlink():
+            raise ValueError("archived entry cannot use symbolic links")
+        if ancestor.resolve() == project_root:
+            return entry.relative_to(ancestor)
+        parent = ancestor.parent
+        if parent not in directory_entries:
+            try:
+                directory_entries[parent] = {member.name for member in parent.iterdir()}
+            except PermissionError as error:
+                raise ValueError(f"directory listing permission required to verify archive entry identity: {parent}") from error
+        if ancestor.name not in directory_entries[parent]:
+            raise ValueError("archived entry spelling must match the filesystem directory entry")
+    raise ValueError("archived entry is outside the project root")
+
+
+def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, str]], *,
+                                archive_root: str | None = None) -> set[Path]:
     """Validate file coverage and two consecutive snapshots from a trusted runner."""
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
@@ -150,6 +205,8 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
     batches = document.get("batches")
     if not isinstance(batches, list) or not batches:
         raise ValueError("archive replay receipt is missing batches")
+    project_root = archive_project_root(archive_root)
+    directory_entries: dict[Path, set[str]] = {}
     covered: set[Path] = set()
     for index, batch in enumerate(batches, 1):
         label = f"archive replay batch {index}"
@@ -178,8 +235,16 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             display, sql, dialect = selected[file]
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
-            if file.parent.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", file.parent.name):
-                dates.add((file.parent.name, file.parent.parent.name))
+            try:
+                file.relative_to(project_root)
+                relative = archive_relative_path(Path(display), project_root, directory_entries)
+                if archive_relative_path(Path(member["path"]), project_root, directory_entries) != relative:
+                    raise ValueError("receipt and scanned entry identities differ")
+            except ValueError as error:
+                raise ValueError(f"{label}: invalid archived entry {display}: {error}") from error
+            for ancestor in relative.parents:
+                if ancestor.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", ancestor.name):
+                    dates.add((ancestor.name, ancestor.parent.name))
             covered.add(file)
         if len(dates) > 1:
             raise ValueError(f"{label}: mixed historical batches")

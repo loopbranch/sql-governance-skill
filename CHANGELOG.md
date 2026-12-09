@@ -4,9 +4,20 @@
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-09
+
 ### Changed
 
+- 归档重跑回执现在强制绑定前版和旧同日历史来源、备份摘要、批次方向及连续两次执行快照，拒绝缺失、重复或不完整历史记录。旧格式证据可能不再通过，新增阻断要求属于 MAJOR 变更。
 - 固化日版前版历史库重跑、整链与 baseline 的完整结构及必要预置比较、修改前独立结构定义核验。必要预置仅排除创建和更新时间，同库重跑仍比较完整持久状态；要求记录首版和派生历史来源。消费方提供并绑定实际数据库证据，不以本指引冒充已执行。
+
+### Fixed
+
+- 显式归档根不得扩大当前 Git 工作区边界；拒绝符号链接、目录大小写别名及重复物理路径输入，并核对回执成员与实际扫描入口身份。
+- 同次校验按父目录复用目录项，避免批量成员重复枚举；执行账号新增相关父目录的列举权限前提，权限不足时明确停止，升级部署见 rules/README.md。
+- 嵌套日版文件仍强制校验历史来源；历史起点及两次运行逐一严格验证布尔成功标记和快照必需字段，仅按数据库、结构和持久数据判等，忽略运行序号等采集元数据。
+- 将归档识别绑定稳定 Git 工作区根，支持根及子目录调用；非 Git 歧义位置要求显式 --archive-root，避免检出父目录误判和子目录漏验。初始化来源不可冒充旧同日已执行样本。
+- 明确首版初始化来源使用 previous 角色与 initial 批次，补充正反例。统一 VERSION、发布说明和变更记录中的正式版本。
 
 ## [3.1.0] - 2026-12-06
 
@@ -81,7 +92,9 @@
 - git submodule 引入、克隆、升级、锁定、回退及多仓库一致性说明。
 - 规则目录校验脚本，以及可对高置信 Block 返回非零退出码的静态 SQL 门禁脚本；均无第三方依赖。
 
-[Unreleased]: https://github.com/loopbranch/sql-governance-skill/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/loopbranch/sql-governance-skill/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/v3.1.0...v4.0.0
+[3.1.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v3.1.0
 [3.0.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v3.0.0
 [2.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v1.0.0
