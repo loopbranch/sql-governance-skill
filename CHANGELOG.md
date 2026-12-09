@@ -11,6 +11,11 @@
 - 归档重跑回执现在强制绑定前版和旧同日历史来源、备份摘要、批次方向及连续两次执行快照，拒绝缺失、重复或不完整历史记录。旧格式证据可能不再通过，新增阻断要求属于 MAJOR 变更。
 - 固化日版前版历史库重跑、整链与 baseline 的完整结构及必要预置比较、修改前独立结构定义核验。必要预置仅排除创建和更新时间，同库重跑仍比较完整持久状态；要求记录首版和派生历史来源。消费方提供并绑定实际数据库证据，不以本指引冒充已执行。
 
+### Fixed
+
+- 嵌套日版文件仍强制校验历史来源；历史起点及两次运行逐一严格验证布尔成功标记和快照必需字段，仅按数据库、结构和持久数据判等，忽略运行序号等采集元数据。
+- 明确首版初始化来源使用 previous 角色与 initial 批次，补充正反例。统一 VERSION、发布说明和变更记录中的正式版本。
+
 ## [3.1.0] - 2026-12-06
 
 ### Added
@@ -84,7 +89,9 @@
 - git submodule 引入、克隆、升级、锁定、回退及多仓库一致性说明。
 - 规则目录校验脚本，以及可对高置信 Block 返回非零退出码的静态 SQL 门禁脚本；均无第三方依赖。
 
-[Unreleased]: https://github.com/loopbranch/sql-governance-skill/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/loopbranch/sql-governance-skill/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/v3.1.0...v4.0.0
+[3.1.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v3.1.0
 [3.0.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v3.0.0
 [2.0.0]: https://github.com/loopbranch/sql-governance-skill/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/loopbranch/sql-governance-skill/releases/tag/v1.0.0

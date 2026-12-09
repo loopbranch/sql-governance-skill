@@ -103,6 +103,15 @@ def read_rollback_receipt(path: str, selected: dict[Path, tuple[str, str, str]])
     return operations
 
 
+def historical_state(state: dict, date: str) -> tuple[str, str, str]:
+    if (not isinstance(state, dict) or state.get("success") is not True
+            or not isinstance(state.get("database"), str) or not state["database"].strip()
+            or not all(isinstance(state.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", state[key])
+                       for key in ("schema_sha256", "data_sha256"))):
+        raise ValueError(f"{date}: incomplete historical snapshot")
+    return state["database"], state["schema_sha256"], state["data_sha256"]
+
+
 def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
     cases = batch.get("history")
     if not isinstance(cases, list) or not cases:
@@ -123,20 +132,18 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
         digests.add(digest)
         roles.append(role)
         runs, start = case.get("runs"), case.get("start")
-        if not isinstance(runs, list) or len(runs) != 2 or runs[0] != runs[1]:
+        if not isinstance(runs, list) or len(runs) != 2:
+            raise ValueError(f"{date}: historical replay requires two runs")
+        initial = historical_state(start, date)
+        snapshots = [historical_state(run, date) for run in runs]
+        if snapshots[0] != snapshots[1]:
             raise ValueError(f"{date}: historical replay differs across runs")
-        for state in (start, runs[0]):
-            if (not isinstance(state, dict) or state.get("success") is not True
-                    or not isinstance(state.get("database"), str) or not state["database"].strip()
-                    or not all(isinstance(state.get(k), str) and re.fullmatch(r"[0-9a-f]{64}", state[k])
-                               for k in ("schema_sha256", "data_sha256"))):
-                raise ValueError(f"{date}: incomplete historical snapshot")
-        if start["database"] != runs[0]["database"]:
+        if initial[0] != snapshots[0][0]:
             raise ValueError(f"{date}: database changed during historical replay")
         if case.get("outcome") == "applied":
-            successful_pair |= runs == batch["runs"]
+            successful_pair |= snapshots == [historical_state(run, date) for run in batch["runs"]]
         elif (direction != "rollback" or case.get("outcome") != "rejected-unchanged"
-              or not isinstance(case.get("guard"), str) or not case["guard"].strip() or runs[0] != start):
+              or not isinstance(case.get("guard"), str) or not case["guard"].strip() or snapshots[0] != initial):
             raise ValueError(f"{date}: invalid historical refusal")
     if roles.count("previous") != 1 or "applied" not in roles or not successful_pair:
         raise ValueError(f"{date}: missing previous, already-applied, or successful history")
@@ -178,8 +185,9 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             display, sql, dialect = selected[file]
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
-            if file.parent.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", file.parent.name):
-                dates.add((file.parent.name, file.parent.parent.name))
+            for ancestor in file.parents:
+                if ancestor.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", ancestor.name):
+                    dates.add((ancestor.name, ancestor.parent.name))
             covered.add(file)
         if len(dates) > 1:
             raise ValueError(f"{label}: mixed historical batches")
