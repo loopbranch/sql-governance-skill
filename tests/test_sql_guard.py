@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -81,7 +82,12 @@ class SqlGuardTest(unittest.TestCase):
             path = root / "receipt.json"
             def check(cases):
                 path.write_text(json.dumps({"version": 1, "batches": [{**batch, "history": cases}]}), encoding="utf-8")
-                return read_archive_replay_receipt(str(path), selected)
+                previous_cwd = Path.cwd()
+                try:
+                    os.chdir(root)
+                    return read_archive_replay_receipt(str(path), selected)
+                finally:
+                    os.chdir(previous_cwd)
             self.assertEqual(check([previous, applied]), {sql})
             for invalid in ([], [previous], [previous, {**applied, "date": "20261202"}],
                             [previous, {**applied, "backup_sha256": previous["backup_sha256"]}],

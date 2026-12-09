@@ -124,6 +124,8 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
             raise ValueError(f"{date}: incorrect historical batch or direction")
         role = case.get("role")
         digest = case.get("backup_sha256")
+        if role == "applied" and case.get("batch") == "initial":
+            raise ValueError(f"{date}: initial source cannot be already-applied history")
         if (role not in ("previous", "applied") or not isinstance(digest, str)
                 or not re.fullmatch(r"[0-9a-f]{64}", digest) or digest in digests
                 or not isinstance(case.get("provenance"), str) or not case["provenance"].strip()
@@ -157,6 +159,7 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
     batches = document.get("batches")
     if not isinstance(batches, list) or not batches:
         raise ValueError("archive replay receipt is missing batches")
+    archive_root = Path.cwd().resolve()
     covered: set[Path] = set()
     for index, batch in enumerate(batches, 1):
         label = f"archive replay batch {index}"
@@ -185,7 +188,11 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             display, sql, dialect = selected[file]
             if batch.get("dialect") != dialect or member.get("sha256") != sha256(sql.encode("utf-8")).hexdigest():
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
-            for ancestor in file.parents:
+            try:
+                relative = file.relative_to(archive_root)
+            except ValueError as error:
+                raise ValueError(f"{label}: archived file is outside the invocation root: {display}") from error
+            for ancestor in relative.parents:
                 if ancestor.parent.name in ("upgrade", "rollback") and re.fullmatch(r"(?:\d{8}|v\d{4})", ancestor.name):
                     dates.add((ancestor.name, ancestor.parent.name))
             covered.add(file)

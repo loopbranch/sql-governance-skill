@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -10,10 +11,12 @@ from migration_evidence import read_archive_replay_receipt
 
 
 class HistoricalEvidenceTest(unittest.TestCase):
-    def check_receipt(self, mutate, nested=False):
+    def check_receipt(self, mutate, nested=False, outer_dated=False):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            path = root / ('upgrade/20261203/schema/ddl.sql' if nested else 'upgrade/20261203/ddl.sql')
+            root = Path(directory) / 'upgrade/20261203/repo' if outer_dated else Path(directory)
+            root.mkdir(parents=True, exist_ok=True)
+            relative = 'rollback/manual/one.sql' if outer_dated else ('upgrade/20261203/schema/ddl.sql' if nested else 'upgrade/20261203/ddl.sql')
+            path = root / relative
             path.parent.mkdir(parents=True)
             path.write_text('INSERT INTO example VALUES (1);')
             state = {'database': 'copy', 'success': True, 'schema_sha256': 'a'*64, 'data_sha256': 'b'*64}
@@ -27,7 +30,12 @@ class HistoricalEvidenceTest(unittest.TestCase):
             mutate(batch)
             receipt = root / 'receipt.json'
             receipt.write_text(json.dumps({'version': 1, 'batches': [batch]}))
-            return read_archive_replay_receipt(str(receipt), {path.resolve(): (str(path), path.read_text(), 'postgresql')})
+            prior = Path.cwd()
+            try:
+                os.chdir(root)
+                return read_archive_replay_receipt(str(receipt), {path.resolve(): (str(path), path.read_text(), 'postgresql')})
+            finally:
+                os.chdir(prior)
 
     def test_nested_dated_file_still_requires_history(self):
         with self.assertRaises(ValueError):
@@ -53,5 +61,14 @@ class HistoricalEvidenceTest(unittest.TestCase):
         def wrong(batch):
             initial(batch)
             batch['history'][0]['role'] = 'initial'
+        with self.assertRaises(ValueError):
+            self.check_receipt(wrong)
+
+    def test_checkout_parent_is_not_an_archive_directory(self):
+        self.assertEqual(1, len(self.check_receipt(lambda batch: batch.pop('history'), outer_dated=True)))
+
+    def test_initial_source_cannot_impersonate_applied_history(self):
+        def wrong(batch):
+            batch['history'][1]['batch'] = 'initial'
         with self.assertRaises(ValueError):
             self.check_receipt(wrong)

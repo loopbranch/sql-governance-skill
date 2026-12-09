@@ -55,6 +55,6 @@
 
 对 upgrade 或 rollback 下按 YYYYMMDD 或 vMMDD 归档的批次，回执额外提供 history 数组，包含 previous 和一个或多个 applied 起点。每项记录 date、direction、role、原批次 batch、备份 backup_sha256、来源 provenance、恢复起点 start 及连续两次执行的 runs。成功用例 outcome 为 applied；受保护回滚使用 rejected-unchanged 并提供具体 guard，起点和两次结果必须一致。批次顶层 runs 必须来自一个成功的历史用例。
 
-首版没有前一发布版时，初始化来源仍编码为 `role: "previous"`，`batch: "initial"`，不是新增 `initial` 角色。`date` 为该首版归档日期，`direction` 为 upgrade；`backup_sha256`、`start`、两次 `runs` 和来源字段仍必填。若源于派生副本，`provenance` 记录原备份摘要、派生脚本提交和摘要；同批仍另有 `role: "applied"` 的旧同日样本。普通前版使用其实际批次。回归正反例见 `tests/test_historical_evidence.py`。
+首版没有前一发布版时，初始化来源仍编码为 `role: "previous"`，`batch: "initial"`，不是新增 `initial` 角色。`date` 为该首版归档日期，`direction` 为实际受验方向；首版回滚样本从该初始化来源先执行首版升级，再记录连续回滚前的 start；`backup_sha256`、`start`、两次 `runs` 和来源字段仍必填。若源于派生副本，`provenance` 记录原备份摘要、派生脚本提交和摘要；同批仍另有 `role: "applied"` 的旧同日样本。普通前版使用其实际批次。回归正反例见 `tests/test_historical_evidence.py`。
 
-路径识别覆盖日版目录下的嵌套文件。历史起点和两次运行的 `success` 必须为 JSON 布尔 true；状态比较只使用 `database`、`schema_sha256`、`data_sha256`，运行序号、采集时间等额外元数据不影响判等，不能以数值 1 代替 true。
+路径识别覆盖调用工作目录内日版目录下的嵌套文件，不使用项目外的检出父目录。归档文件必须位于调用根内；使用外部绝对路径时先切到该项目根调用，根外文件拒绝。初始化来源不能使用 applied 角色冒充旧同日已执行库。历史起点和两次运行的 `success` 必须为 JSON 布尔 true；状态比较只使用 `database`、`schema_sha256`、`data_sha256`，运行序号、采集时间等额外元数据不影响判等，不能以数值 1 代替 true。
