@@ -185,6 +185,8 @@ def archive_relative_path(path: Path, project_root: Path) -> Path:
             raise ValueError("archived entry cannot use symbolic links")
         if ancestor.resolve() == project_root:
             return entry.relative_to(ancestor)
+        if not any(member.name == ancestor.name for member in ancestor.parent.iterdir()):
+            raise ValueError("archived entry spelling must match the filesystem directory entry")
     raise ValueError("archived entry is outside the project root")
 
 

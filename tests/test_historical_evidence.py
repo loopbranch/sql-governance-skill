@@ -158,6 +158,21 @@ class HistoricalEvidenceTest(unittest.TestCase):
                         result = subprocess.run(command[:-1] + list(map(str, entries)), cwd=root, capture_output=True)
                         self.assertEqual(1, result.returncode, result.stdout)
 
+    def test_case_aliases_cannot_hide_a_dated_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            source = root / 'upgrade/v0102/one.sql'
+            source.parent.mkdir(parents=True)
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            if not (root / 'Upgrade').exists():
+                self.skipTest('requires a case-insensitive filesystem')
+            for dialect in ('mysql', 'postgresql'):
+                for entry in (root / 'Upgrade/v0102/one.sql', root / 'upgrade/V0102/one.sql'):
+                    with self.subTest(dialect=dialect, entry=entry):
+                        result = subprocess.run(self.cli_receipt(root, entry, dialect), cwd=root, capture_output=True)
+                        self.assertEqual(1, result.returncode, result.stdout)
+
     @staticmethod
     def cli_receipt(root, source, dialect):
         state = {'database': 'copy', 'success': True, 'schema_sha256': 'a'*64, 'data_sha256': 'b'*64}
