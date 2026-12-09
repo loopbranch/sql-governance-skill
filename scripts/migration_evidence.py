@@ -176,7 +176,7 @@ def archive_project_root(explicit: str | None = None) -> Path:
     return anchor
 
 
-def archive_relative_path(path: Path, project_root: Path) -> Path:
+def archive_relative_path(path: Path, project_root: Path, directory_entries: dict[Path, set[str]]) -> Path:
     entry = Path(os.path.abspath(path))
     if entry.resolve() != path.resolve() or not entry.is_file():
         raise ValueError("archived entry must identify an existing ordinary file")
@@ -185,7 +185,13 @@ def archive_relative_path(path: Path, project_root: Path) -> Path:
             raise ValueError("archived entry cannot use symbolic links")
         if ancestor.resolve() == project_root:
             return entry.relative_to(ancestor)
-        if not any(member.name == ancestor.name for member in ancestor.parent.iterdir()):
+        parent = ancestor.parent
+        if parent not in directory_entries:
+            try:
+                directory_entries[parent] = {member.name for member in parent.iterdir()}
+            except PermissionError as error:
+                raise ValueError(f"directory listing permission required to verify archive entry identity: {parent}") from error
+        if ancestor.name not in directory_entries[parent]:
             raise ValueError("archived entry spelling must match the filesystem directory entry")
     raise ValueError("archived entry is outside the project root")
 
@@ -200,6 +206,7 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
     if not isinstance(batches, list) or not batches:
         raise ValueError("archive replay receipt is missing batches")
     project_root = archive_project_root(archive_root)
+    directory_entries: dict[Path, set[str]] = {}
     covered: set[Path] = set()
     for index, batch in enumerate(batches, 1):
         label = f"archive replay batch {index}"
@@ -230,8 +237,8 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
                 raise ValueError(f"{label}: digest or dialect mismatch: {display}")
             try:
                 file.relative_to(project_root)
-                relative = archive_relative_path(Path(display), project_root)
-                if archive_relative_path(Path(member["path"]), project_root) != relative:
+                relative = archive_relative_path(Path(display), project_root, directory_entries)
+                if archive_relative_path(Path(member["path"]), project_root, directory_entries) != relative:
                     raise ValueError("receipt and scanned entry identities differ")
             except ValueError as error:
                 raise ValueError(f"{label}: invalid archived entry {display}: {error}") from error

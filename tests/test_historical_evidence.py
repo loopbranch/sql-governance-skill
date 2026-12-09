@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from hashlib import sha256
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from migration_evidence import read_archive_replay_receipt
@@ -50,6 +51,36 @@ class HistoricalEvidenceTest(unittest.TestCase):
                 for attempt, run in enumerate(case['runs']):
                     run['attempt'] = attempt
         self.assertEqual(1, len(self.check_receipt(change)))
+
+    def test_parent_directories_are_enumerated_once_per_receipt(self):
+        enumerated = []
+        original = Path.iterdir
+        def track(path):
+            enumerated.append(path)
+            return original(path)
+        with patch.object(Path, 'iterdir', track):
+            self.assertEqual(1, len(self.check_receipt(lambda batch: None)))
+        self.assertTrue(enumerated)
+        self.assertEqual(len(enumerated), len(set(enumerated)))
+
+    def test_traverse_only_directory_reports_required_listing_permission(self):
+        if os.geteuid() == 0:
+            self.skipTest('root bypasses directory read permissions')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.git').mkdir()
+            source = root / 'ordinary/one.sql'
+            source.parent.mkdir()
+            source.write_text('INSERT INTO t_sample (id) VALUES (1);')
+            for dialect in ('mysql', 'postgresql'):
+                command = self.cli_receipt(root, source, dialect)
+                try:
+                    source.parent.chmod(0o111)
+                    result = subprocess.run(command, cwd=root, capture_output=True)
+                    self.assertEqual(1, result.returncode, result.stdout)
+                    self.assertIn(b'directory listing permission required', result.stdout)
+                finally:
+                    source.parent.chmod(0o700)
 
     def test_every_history_success_is_a_boolean(self):
         def change(batch):
