@@ -69,6 +69,8 @@ v4.0.0 升级前提：执行账号须能读取 SQL 和回执，并列举项目�
 
 `G.KOO.04` 的 Git 上下文门禁由 `scripts/archive_history_guard.py --repo-root <Git根> --base <目标分支或提交>` 实现，MySQL/PostgreSQL 共用。它独立于 `sql_guard.py` 的 SQL 正文扫描和历史执行回执，提交/PR 必须同时接入。退出码 0 为通过、1 为日期归档违规、2 为 Git/输入/时区证据缺失。`--format json` 输出实际共同祖先、上海日期、检查文件及 findings。
 
-日期固定取运行主机的实际 Asia/Shanghai 当天，不提供伪造今天的 CLI 参数。运行环境须提供 Git、Python 及系统 IANA 时区数据，缺失时失败关闭。识别 upgrade/rollback/archive 下的日期目录（含嵌套）及 SQL；目录本身替换为 Git 条目也检查。其他项目布局需要显式接入，不把未识别目录算作已核对。基准必须由可信目标分支提供，基于其与 HEAD 的 merge-base 核对提交、暂存、工作区及未追踪差异；不因目标分支独有文件误判本分支删除。
+日期固定取运行主机的实际 Asia/Shanghai 当天，不提供伪造今天的 CLI 参数。运行环境须提供 Git、Python 及系统 IANA 时区数据，缺失时失败关闭。识别 upgrade/rollback/archive 下的日期目录（含嵌套）及 SQL；目录本身替换为 Git 条目也检查。其他项目布局需要显式接入，不把未识别目录算作已核对。基准必须由可信目标分支提供，基于其与 HEAD 的 merge-base 默认核对暂存、工作区及未追踪差异；PR 必须加 --mode head 核对已提交树，不能用未提交的临时恢复为错误 HEAD 放行。恢复原件后的正确树允许提交修正；不因目标分支独有文件误判本分支删除。
 
 当天日版和 baseline 可按既有流程更新；旧日版原件必须保留，缺陷修复追加当天，不提供单批批准或回放回执豁免。正常扫描或执行旧 SQL 不属于文件改写，因此历史库回放和已有版本发布不受此检查误拦。新增强制差异门禁及回滚冻结属于破坏性规则变更，升级为 MAJOR。
+
+upgrade/rollback 的直接日版目录须为 YYYYMMDD；archive 允许合法中间目录，但已识别归档内 SQL 没有可验证日期或日期拼法错误时阻断。

@@ -77,6 +77,23 @@ class ArchiveHistoryTests(unittest.TestCase):
             self.write(path)
         self.assertEqual(set(paths), {f["file"] for f in self.violations()})
 
+    def test_noncanonical_archive_dates_cannot_silently_pass(self):
+        paths = ["sql/upgrade/2026-12-09/new.sql", "sql/archive/legacy/unknown/new.sql"]
+        for path in paths:
+            self.write(path)
+        self.assertEqual(set(paths), {f["file"] for f in self.violations()})
+
+    def test_restoring_originals_can_be_committed_but_does_not_validate_bad_head(self):
+        self.write(self.old, "-- bad old HEAD\n")
+        self.git("add", self.old)
+        self.git("commit", "-qm", "bad archive change")
+        self.git("restore", "--source", self.base, "--staged", "--worktree", "--", self.old)
+        self.assertEqual([], self.violations())
+        result = guard.check_history(self.root, self.base, today=date(2026, 12, 10), mode="head")
+        self.assertEqual([self.old], [f["file"] for f in result["findings"]])
+        self.git("commit", "-qm", "restore original")
+        self.assertEqual([], guard.check_history(self.root, self.base, today=date(2026, 12, 10), mode="head")["findings"])
+
     def test_branch_divergence_uses_the_merge_base(self):
         self.git("checkout", "-qb", "target")
         self.write("sql/upgrade/20261208/target-only.sql")
