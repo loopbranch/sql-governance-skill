@@ -34,7 +34,8 @@ def git(root: Path, *args: str) -> str:
 def archive_dates(path: str) -> list[str]:
     parts = PurePosixPath(path).parts
     # Date-directory symlinks are Git entries too; they cannot introduce old batches.
-    if not parts or (PurePosixPath(path).suffix.lower() != ".sql" and not re.fullmatch(r"\d{8}", parts[-1])):
+    date_like = r"[0-9]{4}(?:[-_.]?[0-9]{2}){2}"
+    if not parts or (PurePosixPath(path).suffix.lower() != ".sql" and not re.fullmatch(date_like, parts[-1])):
         return []
     for index, part in enumerate(parts[:-1]):
         if part in {"upgrade", "rollback"} and not re.fullmatch(r"[0-9]{8}", parts[index + 1]):
@@ -42,6 +43,8 @@ def archive_dates(path: str) -> list[str]:
     archived = False
     dates = []
     for part in parts:
+        if archived and re.fullmatch(date_like, part) and not re.fullmatch(r"[0-9]{8}", part):
+            raise ValueError("Archive date components must use YYYYMMDD, including nested batches")
         if archived and re.fullmatch(r"\d{8}", part):
             dates.append(part)
         if part in ARCHIVE_DIRECTORIES:

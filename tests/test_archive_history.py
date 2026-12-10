@@ -83,6 +83,16 @@ class ArchiveHistoryTests(unittest.TestCase):
             self.write(path)
         self.assertEqual(set(paths), {f["file"] for f in self.violations()})
 
+    def test_outer_today_cannot_hide_noncanonical_nested_history(self):
+        paths = [f"sql/archive/20261210/{value}/old.sql" for value in ("2026-12-09", "2026_12_09", "2026.12.09")]
+        for path in paths:
+            self.write(path)
+        self.assertEqual(set(paths), {f["file"] for f in self.violations()})
+        self.git("add", ".")
+        self.git("commit", "-qm", "nested archive spelling")
+        result = guard.check_history(self.root, self.base, today=date(2026, 12, 10), mode="head")
+        self.assertEqual(set(paths), {f["file"] for f in result["findings"]})
+
     def test_restoring_originals_can_be_committed_but_does_not_validate_bad_head(self):
         self.write(self.old, "-- bad old HEAD\n")
         self.git("add", self.old)
