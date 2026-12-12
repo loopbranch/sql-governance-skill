@@ -74,3 +74,7 @@ v4.0.0 升级前提：执行账号须能读取 SQL 和回执，并列举项目�
 当天日版和 baseline 可按既有流程更新；旧日版原件必须保留，缺陷修复追加当天，不提供单批批准或回放回执豁免。正常扫描或执行旧 SQL 不属于文件改写，因此历史库回放和已有版本发布不受此检查误拦。新增强制差异门禁及回滚冻结属于破坏性规则变更，升级为 MAJOR。
 
 upgrade/rollback 的直接日版目录须为 YYYYMMDD；archive 允许合法中间目录，但已识别归档内 SQL 没有可验证日期或日期拼法错误时阻断。
+
+## 仓库重建来源（未发布）
+
+消费方选择单日版重建模式时，以 reconstruction 替代 history，不能填写伪造 backup_sha256。内容包括 date、direction、previous_batch、files（紧邻前版之前含该版的全部升级脚本，DDL→DML）、source_sha256（files 紧凑 JSON 的 SHA-256）、fixture（仓库内相对 path 及 sha256）、start。批次顶层 runs 仍为同一库连续两次执行的真实摘要。检查器重新读取脚本与夹具核对完整前缀、身份和摘要；旧 history 分支不变。本能力不证明实际部署数据或未归档旧同日修订兼容。
