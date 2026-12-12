@@ -152,6 +152,43 @@ def validate_historical_cases(batch: dict, date: str, direction: str) -> None:
         raise ValueError(f"{date}: missing previous, already-applied, or successful history")
 
 
+def validate_reconstruction(batch: dict, date: str, direction: str, root: Path) -> None:
+    """Repository reconstruction is a distinct source, never a backup identity."""
+    source = batch.get("reconstruction")
+    if not isinstance(source, dict) or source.get("date") != date or source.get("direction") != direction:
+        raise ValueError(f"{date}: missing reconstruction source")
+    expected = []
+    previous_batch = "initial"
+    upgrade_root = root / "sql" / "upgrade"
+    for directory in sorted(upgrade_root.iterdir()):
+        if not directory.is_dir() or not re.fullmatch(r"\d{8}", directory.name) or directory.name >= date:
+            continue
+        for name in ("aigc_service_ddl.sql", "aigc_service_dml.sql"):
+            file = directory / name
+            if not file.is_file():
+                continue
+            contents = file.read_bytes()
+            identity = re.search(rb"^-- migration-id: (V\d+)$", contents, re.M)
+            if identity is None:
+                raise ValueError(f"{date}: predecessor has no batch identity")
+            previous_batch = identity.group(1).decode("ascii")
+            expected.append({"path": file.relative_to(root).as_posix(), "sha256": sha256(contents).hexdigest()})
+    digest = sha256(json.dumps(expected, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    if source.get("files") != expected or source.get("source_sha256") != digest or source.get("previous_batch") != previous_batch:
+        raise ValueError(f"{date}: reconstruction does not match the complete predecessor script prefix")
+    fixture = source.get("fixture")
+    if not isinstance(fixture, dict) or not isinstance(fixture.get("path"), str):
+        raise ValueError(f"{date}: missing reconstruction fixture identity")
+    fixture_file = (root / fixture["path"]).resolve()
+    if (not fixture_file.is_relative_to(root.resolve()) or not fixture_file.is_file()
+            or fixture.get("sha256") != sha256(fixture_file.read_bytes()).hexdigest()):
+        raise ValueError(f"{date}: reconstruction fixture differs from the checked source")
+    start = historical_state(source.get("start"), date)
+    runs = [historical_state(run, date) for run in batch["runs"]]
+    if start[0] != runs[0][0] or runs[0] != runs[1]:
+        raise ValueError(f"{date}: reconstruction changed database or replay snapshots")
+
+
 def git_worktree_root(anchor: Path) -> Path | None:
     for parent in (anchor, *anchor.parents):
         if (parent / ".git").exists():
@@ -249,5 +286,8 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
         if len(dates) > 1:
             raise ValueError(f"{label}: mixed historical batches")
         for date, direction in dates:
-            validate_historical_cases(batch, date, direction)
+            if "reconstruction" in batch:
+                validate_reconstruction(batch, date, direction, project_root)
+            else:
+                validate_historical_cases(batch, date, direction)
     return covered
