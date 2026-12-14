@@ -12,6 +12,9 @@ changelog/
 ```
 
 - `master.xml` 只写 `<include>`，禁止放置 `<changeSet>` 或使用 `<includeAll>`。
+- 每个版本只使用一个 `changelog_{version}.xml`，该版本的业务 changeSet 集中归档在同一个文件。
+- 未明确要求开启新版本时，先检查 `master.xml` 的最后一个版本文件。若该版本尚未发布且版本 tag 尚未执行，把新的 changeSet 追加到该文件末尾的 `tagDatabase` 之前。
+- 没有可追加的版本文件、最新版本已发布、版本 tag 已执行或状态无法确认时，先向开发者确认是否开启新版本及版本号，再写入迁移。明确指定新版本及版本号时，按指定版本创建文件。
 - 新版本文件追加到入口末尾。已发布的 include 路径和顺序不得调整。
 - SQL 必须内嵌在 `<sql>` 中。禁止使用 `<sqlFile>` 或独立 `.sql` 文件承载 Liquibase 变更。
 - `logicalFilePath` 用于确定 changeSet 身份，写入后不得修改或删除。新 schema 无需设置该属性。
@@ -98,6 +101,7 @@ changelog/
 
 ## 10. 评审检查清单
 
+- [ ] 每个版本只有一个文件，新增 changeSet 已按第 1 节归档。
 - [ ] 业务 ID 符合 `{feature}-{seq}`，`seq` 在同一 schema 内唯一。
 - [ ] `author` 为更改人姓名拼音。
 - [ ] 一个 changeSet 只操作一张表或一个对象，DDL 和 DML 分开。
