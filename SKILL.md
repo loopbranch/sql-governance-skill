@@ -1,6 +1,6 @@
 ---
 name: sql-governance
-description: Detect and review MySQL or PostgreSQL design, code, migrations, schema changes, CodeCheck, commits, and PRs against shared portable rules plus dialect-specific rules. Use whenever work contains SQL, database access, DDL/DML, migrations, tables, columns, indexes, constraints, partitions, views, procedures, or triggers; structural and bulk-data changes require explicit developer confirmation.
+description: Detect and review MySQL or PostgreSQL design, code, migrations, schema changes, CodeCheck, commits, and PRs against shared portable rules plus dialect-specific rules. Use whenever work contains SQL, database access, DDL/DML, migrations, Liquibase changelogs, tables, columns, indexes, constraints, partitions, views, procedures, or triggers; structural and bulk-data changes require explicit developer confirmation.
 metadata:
   short-description: SQL 规范检视与门禁
 ---
@@ -14,10 +14,12 @@ metadata:
 出现下列任一内容即触发：
 
 - 方案、代码或分析涉及 SQL、数据库访问、DDL、DML、迁移、存储过程、视图或触发器；
-- 变更包含 `.sql`、迁移目录、ORM schema/model、原生 SQL、数据库初始化或数据订正；
+- 变更包含 `.sql`、迁移目录、Liquibase changelog、ORM schema/model、原生 SQL、数据库初始化或数据订正；
 - 用户要求代码检视、CodeCheck、提交、创建/更新 PR 或门禁检查，且差异涉及上述内容。
 
 没有 SQL 行为时，说明“未触发 SQL 规范”后继续原任务，不制造无关意见。
+
+涉及 Liquibase XML changelog 的设计、编写或评审时，读取 [Liquibase changelog 规范](references/liquibase.md)。按评审清单核对 changelog、内嵌的升级和回滚 SQL，以及发布验证证据。内嵌 SQL 按下文识别目标方言并应用对应规则。
 
 ## 先识别数据库方言
 
