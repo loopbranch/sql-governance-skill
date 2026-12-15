@@ -703,7 +703,7 @@
       "source": [
         "G.UPG.05"
       ],
-      "name": "PostgreSQL 禁止直接 ALTER COLUMN TYPE",
+      "name": "PostgreSQL 仅允许已验证的 varchar 前向扩容直接改类型",
       "level": "prohibition",
       "gate": "block",
       "scope": [
@@ -712,16 +712,16 @@
       "dialects": [
         "postgresql"
       ],
-      "condition": "PostgreSQL 16 通过 ALTER TABLE ... ALTER COLUMN ... TYPE [USING] 改类型，可能重写表并持锁；使用扩展-回填-切换-收缩方案。 同批回滚仅撤销升级新增对象或恢复升级前定义，且有证据证明结构与持久数据往返一致时，按正常逆操作检查方言语法。向前变更与无法证明可逆的回滚继续按本规则判定。",
+      "condition": "默认阻断直接 ALTER COLUMN TYPE。仅升级 DDL 经可信迁移回执证明原类型为 varchar(n)，目标为 varchar(m) 且 m > n 或 text 时允许。回滚直接改类型始终阻断，正常逆操作回执不能豁免。仍需确认锁影响。",
       "check": {
         "kind": "static",
-        "detector": "由 sql_guard.py 按方言语法解析并阻断。"
+        "detector": "sql_guard.py 检查类型变更，migration_evidence.py 核验升级方向、原类型、目标类型、语句及回放证据。"
       },
       "examples": {
-        "positive": "新增目标列并分批回填",
-        "negative": "alter table t alter column amount type numeric(20,2)"
+        "positive": "可信升级回执证明 varchar(64) 扩为 varchar(256) 或 text",
+        "negative": "ALTER TABLE t ALTER COLUMN name TYPE varchar(64); -- 原类型为 text"
       },
-      "remediation": "按 PostgreSQL 禁止直接 ALTER COLUMN TYPE 整改；规范依据见 references/dialect-spec-sources.md。",
+      "remediation": "提供精确绑定的扩容回执并评估锁影响，其他变更采用兼容迁移。禁止在回滚中直接缩容。",
       "confirmation_required": true
     },
     {

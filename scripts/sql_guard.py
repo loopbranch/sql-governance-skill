@@ -475,6 +475,17 @@ PG_ALTER_TARGET = re.compile(
 )
 
 
+PG_CHANGE_TYPE = re.compile(
+    rf"^alter{PG_NAME_BOUNDARY}(?:column{PG_NAME_BOUNDARY})?{PG_NAME}"
+    rf'(?:(?<=")\s+uescape\s+\?)?(?:\s+|(?<="))(?:set\s+data\s+)?type\b', re.I,
+)
+
+
+def postgresql_changes_type(ddl: str) -> bool:
+    table = PG_ALTER_TARGET.match(ddl)
+    return bool(table and any(PG_CHANGE_TYPE.match(action) for action in comma_separated(ddl[table.end():])))
+
+
 def postgresql_added_columns(ddl: str, *, unprotected_only: bool = False) -> list[str]:
     table = PG_ALTER_TARGET.match(ddl)
     if not table:
@@ -662,7 +673,8 @@ def inspect_statement(file: str, line: int, statement: str, dialect: str, *, mys
         if drops_column(ddl.lower(), dialect):
             add(findings, file, line, split_rule_id(dialect, "G.UPG.03"), dialect, "Dropping columns is prohibited", statement)
         mysql_type_change = dialect == "mysql" and re.search(r"\b(?:modify|change)\s+(?:column\s+)?", normalized)
-        if mysql_type_change or re.search(
+        pg_type_change = dialect == "postgresql" and postgresql_changes_type(ddl)
+        if pg_type_change or mysql_type_change or re.search(
             r'\balter\s+column\s+[a-z0-9_"]+\s+(?:set\s+data\s+)?type\b', normalized,
         ):
             add(findings, file, line, f"{'MYSQL' if dialect == 'mysql' else 'POSTGRESQL'}-UPG-005", dialect, "Direct column type modification requires a compatible expand-contract plan", statement)
@@ -766,20 +778,25 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def apply_rollback_evidence(receipt: str, inputs: list[tuple[str, str]], dialects: dict[str, str],
+def apply_migration_evidence(receipt: str, inputs: list[tuple[str, str]], dialects: dict[str, str],
                             findings: list[Finding], *, mysql_no_backslash_escapes: bool) -> tuple[list[Finding], list[dict]]:
-    from migration_evidence import read_rollback_receipt
+    from migration_evidence import read_migration_receipt
 
     selected = {Path(file).resolve(): (file, sql, dialects[file]) for file, sql in inputs if file != "<stdin>"}
-    operations = read_rollback_receipt(receipt, selected)
+    operations = read_migration_receipt(receipt, selected)
     verified = {(item["file"], item["line"], item["rule_id"]) for item in operations}
     starts = {}
+    complete = set()
     for file, sql in inputs:
         dialect = dialects[file]
         for line, statement in split_statements(sql, dialect, mysql_no_backslash_escapes=mysql_no_backslash_escapes):
             masked = mask_literals_and_comments(statement, dialect, mysql_no_backslash_escapes=mysql_no_backslash_escapes)
             leading = len(masked) - len(masked.lstrip())
             starts[file, line] = line + masked[:leading].count("\n")
+            complete.add((file, starts[file, line], statement[leading:] + ";"))
+    for item in operations:
+        if item["state"] == "verified-widening" and (item["file"], item["line"], item["sql"]) not in complete:
+            raise ValueError("widening must match one complete executable statement")
     remaining = [
         finding for finding in findings
         if (finding.file, starts.get((finding.file, finding.line), finding.line), finding.rule_id) not in verified
@@ -804,7 +821,7 @@ def main() -> int:
     evidence_errors = []
     if args.migration_evidence:
         try:
-            findings, operations = apply_rollback_evidence(
+            findings, operations = apply_migration_evidence(
                 args.migration_evidence, inputs, dialects, findings, mysql_no_backslash_escapes=args.mysql_no_backslash_escapes,
             )
         except (OSError, ValueError) as error:
@@ -858,7 +875,9 @@ def main() -> int:
             "screened_rules": sorted(screened_rules),
             "findings": [asdict(item) for item in findings],
             **({"column_retirements": retirements, "column_retirement_errors": retirement_errors} if args.column_retirement else {}),
-            **({"normal_rollbacks": operations, "migration_evidence_errors": evidence_errors} if args.migration_evidence else {}),
+            **({"normal_rollbacks": [op for op in operations if op["state"] == "normal-rollback"],
+                "widenings": [op for op in operations if op["state"] == "verified-widening"],
+                "migration_evidence_errors": evidence_errors} if args.migration_evidence else {}),
         }, ensure_ascii=False, indent=2))
     elif findings or operations or evidence_errors or retirements or retirement_errors:
         for error in retirement_errors:
@@ -870,7 +889,7 @@ def main() -> int:
         for item in findings:
             print(f"{item.file}:{item.line}: {item.gate.upper()} {item.rule_id} [{item.dialect}] {item.message}\n  {item.snippet}")
         for item in operations:
-            print(f"{item['file']}:{item['line']}: PASS normal-rollback {item['rule_id']} ({item['batch']})")
+            print(f"{item['file']}:{item['line']}: PASS {item['state']} {item['rule_id']} ({item['batch']})")
     else:
         print(f"PASS: no findings ({', '.join(sorted(set(dialects.values())))})")
     return int(failed)

@@ -37,6 +37,18 @@
 
 回执采用 `{"version":1,"batches":[...]}`。每个批次包含 `dialect`、按实际执行顺序排列的 `files`（每项为 `{path,sha256}`）及按顺序记录前两次连续执行的两项 `runs`（每项为 `{database,success,schema_sha256,data_sha256}`）。`database` 为同一次隔离验证内的脱敏库标识。快照 SHA-256 为可信测试执行后采集的规范化结构和持久数据的摘要。升级与回滚分别形成批次，文件必须全部参与检查，且每个文件恰好有一条匹配的记录。执行器负责选择完整批次、前置版本和测试数据，并保证执行间无清库或还原。自动流水线应直接传递自身产生的回执，不接受代码差异附带的手写 JSON。
 
+## PostgreSQL varchar 前向扩容
+
+POSTGRESQL-UPG-005 默认阻断直接改类型。经开发者确认锁影响后，可信隔离库执行器可在原有 `--migration-evidence` 配对批次内提供 `widenings` 数组。每项绑定升级 DDL 文件、从 1 开始的行号、完整单行语句、表名、列名及本次语句执行前后实测类型。以下仅说明字段格式。
+
+```json
+{"path":"sql/upgrade/20261215/ddl.sql","line":2,"sql":"ALTER TABLE t_asset ALTER COLUMN name TYPE varchar(256);","table":"t_asset","column":"name","before":"character varying(64)","after":"character varying(256)"}
+```
+
+执行器在前版数据库首次执行时核对目标 schema、同一表和列身份，读取 PostgreSQL 内建类型及长度（如 `format_type(atttypid, atttypmod)`）。不可使用当前基线、回滚 SQL、注释或手写声明猜测旧类型。重复执行继续按归档规则验证。缺少可信执行器或无法确认类型时不得填写该项。脚本摘要、往返结构、数据和语法核验仍然必需。
+
+仅支持普通未引用表名和列名、单动作 ALTER TABLE，原类型为有界 varchar(n)，目标为更大的 varchar(m) 或 text。支持 character varying 同义写法。等宽、缩容、无界来源、USING、混合动作均不放行。回滚中直接改类型一律拒绝，即使提交正常逆操作回执。其他规则独立生效。输出中成功扩容记录为 verified-widening，JSON 的 widenings 和 normal_rollbacks 分开列出。
+
 ## 维护规则
 
 1. 规则变更通过 PR，不直接改消费方 submodule 内文件。
