@@ -1,4 +1,4 @@
-"""Validate rollback receipts supplied by a trusted migration test runner."""
+"""Validate migration receipts supplied by a trusted migration test runner."""
 from __future__ import annotations
 
 import json
@@ -19,6 +19,42 @@ INVERSE_RULES = (
     (rf"alter\s+column\s+{IDENTIFIER}\s+set\s+not\s+null", "UPG-008"),
     (rf"add\s+constraint\s+{IDENTIFIER}\s+foreign\s+key\s*\([^)]+\)\s+references\s+{TABLE}\s*\([^)]+\)", "GTAB-004"),
 )
+
+
+PG_VARCHAR = r"(?:varchar|character\s+varying)\s*\(\s*([1-9][0-9]{0,7})\s*\)"
+PG_WIDENING = re.compile(
+    rf"ALTER\s+TABLE\s+([a-z_][a-z0-9_]{{0,62}})\s+ALTER\s+(?:COLUMN\s+)?"
+    rf"([a-z_][a-z0-9_]{{0,62}})\s+(?:SET\s+DATA\s+)?TYPE\s+(text|{PG_VARCHAR})\s*;",
+    re.I | re.ASCII,
+)
+
+
+def pg_width(value: str) -> int:
+    match = re.fullmatch(PG_VARCHAR, value, re.I | re.ASCII)
+    if not match or int(match[1]) > 10485760:
+        raise ValueError("expected bounded PostgreSQL varchar")
+    return int(match[1])
+
+
+def verified_widening(action: dict, members: dict, batch: str, dialect: str) -> dict:
+    member, display, sql = members[Path(action["path"]).resolve()]
+    if dialect != "postgresql" or (member["direction"], member["kind"], member["execution"]) != ("upgrade", "ddl", "sql"):
+        raise ValueError(f"{batch}: widening requires PostgreSQL upgrade DDL")
+    line, statement = action["line"], action["sql"]
+    source = sql.split("\n")
+    match = PG_WIDENING.fullmatch(statement)
+    if (type(line) is not int or not 1 <= line <= len(source) or source[line - 1].strip() != statement
+            or not match or (match[1].lower(), match[2].lower()) != (action["table"], action["column"])):
+        raise ValueError(f"{batch}: widening does not match the exact column and statement")
+    old = pg_width(action["before"])
+    if match[3].lower() == "text":
+        if action["after"] != "text":
+            raise ValueError(f"{batch}: target type is not text")
+    elif pg_width(action["after"]) != pg_width(match[3]) or pg_width(match[3]) <= old:
+        raise ValueError(f"{batch}: expected strict varchar widening")
+    return {"file": display, "line": line, "rule_id": "POSTGRESQL-UPG-005", "batch": batch,
+            "table": action["table"], "column": action["column"], "sql": statement,
+            "before": action["before"], "after": action["after"], "state": "verified-widening"}
 
 
 def verified_batch(record: dict, selected: dict[Path, tuple[str, str, str]]) -> tuple[str, list[dict]]:
@@ -65,6 +101,16 @@ def verified_batch(record: dict, selected: dict[Path, tuple[str, str, str]]) -> 
     prefix = {"mysql": "MYSQL", "postgresql": "POSTGRESQL"}[dialect]
     results = []
     seen = set()
+    widenings = record.get("widenings", [])
+    if not isinstance(widenings, list):
+        raise ValueError(f"{batch}: expected a list of widenings")
+    for action in widenings:
+        item = verified_widening(action, members, batch, dialect)
+        key = (item["file"], item["line"])
+        if key in seen:
+            raise ValueError(f"{batch}: duplicate widening")
+        seen.add(key)
+        results.append(item)
     operations = record["operations"]
     if not isinstance(operations, list):
         raise ValueError(f"{batch}: expected a list of inverse operations")
@@ -79,13 +125,15 @@ def verified_batch(record: dict, selected: dict[Path, tuple[str, str, str]]) -> 
         rule = next((rule for pattern, rule in INVERSE_RULES if re.fullmatch(ALTER_TABLE + pattern + r"\s*;", statement, re.I)), None)
         if rule is None or not statement.endswith(";") or statement.count(";") != 1 or (display, line) in seen:
             raise ValueError(f"{batch}: unsupported or duplicate inverse operation at {display}:{line}")
+        if dialect == "postgresql" and rule == "UPG-005":
+            raise ValueError(f"{batch}: rollback cannot directly change a PostgreSQL column type")
         seen.add((display, line))
         results.append({"file": display, "line": line, "rule_id": f"{prefix}-{rule}", "batch": batch,
                         "dialect": dialect, "database_version": record["database_version"], "state": "normal-rollback"})
     return batch, results
 
 
-def read_rollback_receipt(path: str, selected: dict[Path, tuple[str, str, str]]) -> list[dict]:
+def read_migration_receipt(path: str, selected: dict[Path, tuple[str, str, str]]) -> list[dict]:
     document = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(document, dict) or document.get("version") != 1 or not isinstance(document.get("batches"), list) or not document["batches"]:
         raise ValueError("expected a version 1 migration receipt with at least one batch")

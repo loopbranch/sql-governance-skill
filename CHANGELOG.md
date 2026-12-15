@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 破坏性变更，按 MAJOR 发布。POSTGRESQL-UPG-005 仅接受可信迁移回执证明的有界 varchar 前向扩容。回滚直接改类型不再接受正常逆操作豁免。消费方升级前须检查已有回滚脚本并接入 widenings 证据。MySQL 不变。
+
 ## [5.1.0] - 2026-12-15
 
 ### Added
