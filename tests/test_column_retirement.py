@@ -19,7 +19,7 @@ class ColumnRetirementTest(unittest.TestCase):
             root = Path(directory)
             file = root / 'sql/upgrade/20261215/ddl.sql'
             file.parent.mkdir(parents=True)
-            source = '-- migration-id: V21\n-- migration:start\n/* isolated fixture */ ALTER TABLE sample DROP COLUMN IF EXISTS obsolete RESTRICT;\n-- migration:end\n'
+            source = '-- migration-id: V21\n-- change-id: retire-sample\n-- migration:start\n/* isolated fixture */ ALTER TABLE sample DROP COLUMN IF EXISTS obsolete RESTRICT;\n-- migration:end\n'
             state = {'database': 'isolated', 'success': True, 'schema_sha256': 'a'*64, 'data_sha256': 'b'*64}
             approval = {
                 'version': 1, 'date': '20261215', 'id': 'V21', 'change': 'retire-sample',
@@ -58,6 +58,29 @@ class ColumnRetirementTest(unittest.TestCase):
             valid = run()
             self.assertEqual(0, valid.returncode, valid.stdout + valid.stderr)
             self.assertEqual(1, len(json.loads(valid.stdout)['column_retirements']))
+            def run_sql(sql, change=approval['change']):
+                digest = sha256(sql.encode()).hexdigest()
+                receipt = {**batch, 'files': [{'path': approval['path'], 'sha256': digest}]}
+                return run({**approval, 'sha256': digest, 'change': change}, receipt, sql)
+
+            self.assertEqual(0, run_sql(source.replace('\n', '\r\n')).returncode)
+            for header in (
+                '-- change-id: one,two\n',
+                '', '-- change-id: other\n', '-- change-id: Retire-sample\n',
+                '-- change-id:\n', '-- change-id: retire-sample\n-- change-id: retire-sample\n',
+                '-- change-id: retire-sample\n  -- change-id: other\n',
+                '-- change-id: retire-sample\n-- change-id:\n',
+                '/* nested /* comment */\n-- change-id: retire-sample\n*/\n',
+            ):
+                with self.subTest(header=header):
+                    sql = source.replace('-- change-id: retire-sample\n', header)
+                    change = 'one,two' if 'one,two' in header else approval['change']
+                    rejected = run_sql(sql, change)
+                    self.assertEqual(1, rejected.returncode, rejected.stdout + rejected.stderr)
+                    result = json.loads(rejected.stdout)
+                    self.assertEqual([], result['column_retirements'])
+                    self.assertIn('change-id', result['column_retirement_errors'][0])
+                    self.assertIn('POSTGRESQL-GUPG-003', [item['rule_id'] for item in result['findings']])
             for key, value in (
                 ('date', '20261214'), ('date', '20260230'), ('id', 'V22'), ('sha256', 'f'*64),
                 ('table', 'other'), ('table', 'x'*64), ('column', 'other'), ('column', 'x'*64), ('environment', 'production'),
@@ -112,11 +135,8 @@ class ColumnRetirementTest(unittest.TestCase):
                 'ALTER TABLE "sample" DROP COLUMN IF EXISTS obsolete RESTRICT;',
             ):
                 with self.subTest(statement=statement):
-                    sql = '-- migration-id: V21\n' + statement
-                    digest = sha256(sql.encode()).hexdigest()
-                    record = {**approval, 'sha256': digest}
-                    receipt = {**batch, 'files': [{'path': approval['path'], 'sha256': digest}]}
-                    self.assertEqual(1, run(record, receipt, sql).returncode)
+                    sql = '-- migration-id: V21\n-- change-id: retire-sample\n' + statement
+                    self.assertEqual(1, run_sql(sql).returncode)
             self.assertEqual(1, run(sql=source.replace('V21', 'V22')).returncode)
             # A normal replay receipt never independently authorizes dropping a column.
             file.write_text(source)

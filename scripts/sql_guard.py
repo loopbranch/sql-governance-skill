@@ -158,6 +158,7 @@ def split_statements(sql: str, dialect: str | None = None, *, mysql_no_backslash
 def mask_literals_and_comments(
     sql: str, dialect: str | None = None, *, mysql_no_backslash_escapes: bool = False,
     preserve_identifiers: bool = False, mark_strings: bool = False, mysql_executable_sql: bool = False,
+    line_comment_offsets: set[int] | None = None,
 ) -> str:
     """Replace literal/comment contents with spaces while preserving layout and identifiers."""
     chars = list(sql)
@@ -183,6 +184,8 @@ def mask_literals_and_comments(
             index = end
             continue
         if starts_line_comment(sql, index, dialect):
+            if line_comment_offsets is not None:
+                line_comment_offsets.add(index)
             end = sql.find("\n", index)
             end = len(sql) if end < 0 else end
             for pos in range(index, end): chars[pos] = " "
