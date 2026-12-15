@@ -759,6 +759,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--archived-sql", action="store_true", help="Require static checks and trusted replay evidence for archived SQL")
     parser.add_argument("--archive-root", help="Stable project root for archived SQL; default is the nearest Git worktree root")
     parser.add_argument("--archive-replay-evidence", help="Trusted receipt of two consecutive executions covering all archived inputs")
+    parser.add_argument("--column-retirement", help="Separate approved record for one never-deployed PostgreSQL column retirement")
     return parser.parse_args()
 
 
@@ -785,7 +786,7 @@ def apply_rollback_evidence(receipt: str, inputs: list[tuple[str, str]], dialect
 
 def main() -> int:
     args = parse_args(); findings: list[Finding] = []; dialects: dict[str, str] = {}
-    archived = bool(args.archived_sql or args.archive_replay_evidence)
+    archived = bool(args.archived_sql or args.archive_replay_evidence or args.column_retirement)
     try:
         inputs = read_inputs(args.paths)
         for file, sql in inputs:
@@ -822,7 +823,19 @@ def main() -> int:
             if file == "<stdin>" or Path(file).resolve() not in covered:
                 dialect = dialects[file]
                 add(findings, file, 1, f"{dialect.upper()}-DBS-003", dialect, problem, "")
-    failed = bool(evidence_errors) or any(item.gate == "block" for item in findings)
+    retirements = []
+    retirement_errors = []
+    if args.column_retirement:
+        from migration_evidence import read_column_retirement
+        try:
+            retirement = read_column_retirement(args.column_retirement, selected, covered,
+                                                args.archive_replay_evidence, archive_root=args.archive_root)
+            findings = [finding for finding in findings
+                        if (finding.file, finding.rule_id) != (retirement["file"], retirement["rule_id"])]
+            retirements.append(retirement)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            retirement_errors.append(str(error))
+    failed = bool(retirement_errors) or bool(evidence_errors) or any(item.gate == "block" for item in findings)
     if args.format == "json":
         checked_rules = set(COMMON_GUARD_RULES)
         screened_rules = set()
@@ -841,9 +854,14 @@ def main() -> int:
             "checked_rules": sorted(checked_rules),
             "screened_rules": sorted(screened_rules),
             "findings": [asdict(item) for item in findings],
+            **({"column_retirements": retirements, "column_retirement_errors": retirement_errors} if args.column_retirement else {}),
             **({"normal_rollbacks": operations, "migration_evidence_errors": evidence_errors} if args.migration_evidence else {}),
         }, ensure_ascii=False, indent=2))
-    elif findings or operations or evidence_errors:
+    elif findings or operations or evidence_errors or retirements or retirement_errors:
+        for error in retirement_errors:
+            print(f"BLOCK column retirement: {error}")
+        for retirement in retirements:
+            print(f"{retirement['file']}: PASS approved-column-retirement ({retirement['batch']})")
         for error in evidence_errors:
             print(f"BLOCK migration evidence: {error}")
         for item in findings:

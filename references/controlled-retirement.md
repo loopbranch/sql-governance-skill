@@ -35,3 +35,59 @@
 该批次继续满足首次前向、同库再次前向、执行前非法状态拒绝及范围外结构与持久数据保护验证。非法状态可由执行前核验拒绝，必须保留该步骤的真实回执。结构与依赖核验后至事务执行结束须停止访问者和并发 DDL。其他规则、其他环境及普通批次继续采用原要求。
 
 缺批准、批准过期、摘要或对象范围变化时，停止相关 SQL 写入和执行，列出所缺批准或证据。不得自行生成批准身份、替代用户答复或将本条当作通用豁免。
+
+## 经明确批准的未上线 PostgreSQL 单列退役
+
+该路径只用于从未正式上线的单表单列独立前向批次，不扩大上面的表退役例外。缺少首次列存在证明、独立批准或来源不明时仍 Block。普通升级新增列的合法回滚继续走正常逆操作证据，不需要本记录。
+
+执行方复用可回读的人工批准和核验记录，明确批准人角色及身份来源、明确同意原文、理由、不可逆影响、环境、实例与数据库、业务 schema、表列身份、保留对象及数据、依赖清单、执行窗口、change、日期、批次和 SQL 原件 SHA-256。逐项核对自动删除的本列自有约束、索引等对象；范围外依赖、继承或分区导致的连带列变更、跨库和未批准对象均拒绝。核验可在脚本外进行；从核验完成到事务结束须停写、排空访问者并停止并发 DDL。使用同连接整批事务、首错停止，保留首次执行、错误前态拒绝、失败原子性和范围外结构与持久数据保护的真实证据。
+
+首次执行必须核实批准列存在且符合完整原定义；IF EXISTS 不能证明首次前态。再次执行须核对同一目标身份、日期、批次和文件摘要的首次成功记录，并核对完整终态，包括保留的表列、约束、索引及持久数据。首次缺列、不同实例/库/schema、摘要错位、来源不明或完整终态不符时拒绝。隔离回放的成功记录不证明真实目标库已首次成功，也不能授权真实环境首次缺列重跑。
+
+共享静态入口为：
+
+```sh
+python3 scripts/sql_guard.py --dialect postgresql --archived-sql \
+  --archive-replay-evidence replay.json --column-retirement approval.json \
+  sql/upgrade/20261215/ddl.sql
+```
+
+`approval.json` 是单份已获批准人工记录的结构化引用，不是新增审批系统，也不是代理自行生成批准的入口。以下仅展示字段，不构成任何对象的执行授权：
+
+```json
+{
+  "version": 1,
+  "date": "20261215",
+  "id": "V21",
+  "change": "retire-example-column",
+  "path": "sql/upgrade/20261215/ddl.sql",
+  "sha256": "<SQL 原件的 64 位小写 SHA-256>",
+  "table": "example_table",
+  "column": "obsolete_column",
+  "environment": "test",
+  "never_deployed": true,
+  "irreversible": true,
+  "target": {"instance": "<脱敏实例身份>", "database": "<脱敏库身份>", "schema": "<业务 schema>"},
+  "approval": {
+    "by": "<实际批准人>", "role": "<实际批准角色>", "source": "<身份和批准原件来源>",
+    "text": "<明确同意原文>",
+    "approved_at": "2026-12-15T08:00:00+08:00", "expires_at": "2026-12-15T09:00:00+08:00"
+  },
+  "preflight_record": "<含理由、依赖、前态、窗口、停写排空及首次成功核验的可回读记录>"
+}
+```
+
+`environment` 仅允许 development、test、staging；production 和未知值拒绝。`approval` 字段和目标身份字段均须非空。approved_at 与 expires_at 须为带时区的 ISO8601 时间，先后有序；守卫只验证窗口的表示与次序，不按回放当前时间使历史批准失效。实际执行时的窗口有效性、批准原文真实性和权限、实例库/schema 身份、依赖与首次成功均由执行方核对；字段齐全不替代这些人工检查。隔离回放 database 标识不冒充真实目标库身份。
+
+受检 path 须为项目根内规范相对路径，直接父目录为 date，上一层为 upgrade；date 为真实有效 YYYYMMDD，id 为 V 后接数字。文件必须恰好包含一个匹配 id 的 `-- migration-id: V21` 行。文件摘要绑定全部字节，含注释。表列目前只支持不超过 63 字节的普通 ASCII 小写、未限定 schema 的标识符；业务 schema 由部署配置和人工核验提供，不写入 SQL。正文须完整且唯一为：
+
+```sql
+-- migration-id: V21
+-- migration:start
+ALTER TABLE example_table DROP COLUMN IF EXISTS obsolete_column RESTRICT;
+-- migration:end
+```
+
+允许空白及现有行/块注释元数据；不允许表级 IF EXISTS、ONLY、引号或限定 schema 的名字、省略 IF EXISTS/RESTRICT、CASCADE、混合子命令、额外空语句或追加其它语句。对应归档重跑 batch 必须独立、只包含此一个文件；回执仍沿用现有格式，并满足全部来源校验和同一隔离库两次成功、完整结构与持久数据摘要相等。受检集合可包含其它正常批次，但不能将其它文件塞入该单列退役 batch。批准和回执分开传入，只精确移除此文件的 POSTGRESQL-GUPG-003 命中，其余检查、历史冻结、方言限制和普通批次配对保持。
+
+报告的 column_retirements 仅表示上述静态绑定通过，不是现场批准或执行回执。未传批准记录的普通回放不能放行删列。该路径完成规则 PR、正式发布及消费方锁定后才能用于正式接入；本地演练不能代替发布或真实现场授权。
