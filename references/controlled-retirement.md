@@ -79,10 +79,11 @@ python3 scripts/sql_guard.py --dialect postgresql --archived-sql \
 
 `environment` 仅允许 development、test、staging；production 和未知值拒绝。`approval` 字段和目标身份字段均须非空。approved_at 与 expires_at 须为带时区的 ISO8601 时间，先后有序；守卫只验证窗口的表示与次序，不按回放当前时间使历史批准失效。实际执行时的窗口有效性、批准原文真实性和权限、实例库/schema 身份、依赖与首次成功均由执行方核对；字段齐全不替代这些人工检查。隔离回放 database 标识不冒充真实目标库身份。
 
-受检 path 须为项目根内规范相对路径，直接父目录为 date，上一层为 upgrade；date 为真实有效 YYYYMMDD，id 为 V 后接数字。文件必须恰好包含一个匹配 id 的 `-- migration-id: V21` 行。文件摘要绑定全部字节，含注释。表列目前只支持不超过 63 字节的普通 ASCII 小写、未限定 schema 的标识符；业务 schema 由部署配置和人工核验提供，不写入 SQL。正文须完整且唯一为：
+受检 path 须为项目根内规范相对路径，直接父目录为 date，上一层为 upgrade；date 为真实有效 YYYYMMDD，id 为 V 后接数字。文件必须恰好包含一个匹配 id 的 `-- migration-id: V21` 行。归档还须有且仅有一行独立的 `-- change-id: retire-example-column`，编号去掉两端空格和制表符后须与批准记录的 `change` 逐字一致，区分大小写。缺失、重复、空值、逗号分隔的多个编号均拒绝，块注释内的文字不计。支持 LF 和 CRLF 换行。文件摘要绑定全部字节，含注释。表列目前只支持不超过 63 字节的普通 ASCII 小写、未限定 schema 的标识符；业务 schema 由部署配置和人工核验提供，不写入 SQL。正文须完整且唯一为：
 
 ```sql
 -- migration-id: V21
+-- change-id: retire-example-column
 -- migration:start
 ALTER TABLE example_table DROP COLUMN IF EXISTS obsolete_column RESTRICT;
 -- migration:end
