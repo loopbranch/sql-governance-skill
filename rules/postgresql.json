@@ -998,10 +998,10 @@
       "dialects": [
         "postgresql"
       ],
-      "condition": "PostgreSQL 16 项目治理要求：禁止drop表字段 判定必须使用 PostgreSQL 16 的真实语法、对象、类型、函数、操作符、优化器与运行行为；不得套用 MySQL 结论。 同批回滚仅撤销升级新增对象或恢复升级前定义，且有证据证明结构与持久数据往返一致时，按正常逆操作检查方言语法。向前变更与无法证明可逆的回滚继续按本规则判定。",
+      "condition": "PostgreSQL 16 项目治理要求：禁止drop表字段 判定必须使用 PostgreSQL 16 的真实语法、对象、类型、函数、操作符、优化器与运行行为；不得套用 MySQL 结论。 同批回滚仅撤销升级新增对象或恢复升级前定义，且有证据证明结构与持久数据往返一致时，按正常逆操作检查方言语法。向前变更与无法证明可逆的回滚继续按本规则判定。 未上线 PostgreSQL 单表单列永久退役仅在独立批准记录、完整前向单语句和归档同库重跑回执精确绑定时，按受控退役条款例外；普通删列、混合或追加操作、CASCADE、生产及未知环境仍 Block。批准、首次成功、非法前态拒绝和完整终态按 references/controlled-retirement.md 核验；普通重跑回执不是退役批准。",
       "check": {
         "kind": "static",
-        "detector": "识别 ALTER TABLE 顶层子命令中的 DROP [COLUMN]；排除索引、键与约束等非列操作。"
+        "detector": "识别 ALTER TABLE 顶层子命令中的 DROP [COLUMN]；排除索引、键与约束等非列操作。 仅 --column-retirement 独立批准记录与 --archive-replay-evidence 全部匹配的单列前向退役可豁免该项命中；其它检查保留。"
       },
       "examples": {
         "positive": "保留旧列并执行扩展-迁移-收缩",

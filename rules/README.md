@@ -78,3 +78,8 @@ upgrade/rollback 的直接日版目录须为 YYYYMMDD；archive 允许合法中�
 ## 仓库重建来源（未发布）
 
 消费方选择单日版重建模式时，以 reconstruction 替代 history，不能填写伪造 backup_sha256。内容包括 date、direction、previous_batch、files（紧邻前版之前含该版的全部升级脚本，DDL→DML）、source_sha256（files 紧凑 JSON 的 SHA-256）、fixture（仓库内相对 path 及 sha256）、start。批次顶层 runs 仍为同一库连续两次执行的真实摘要。检查器重新读取脚本与夹具核对完整前缀、身份和摘要；旧 history 分支不变。本能力不证明实际部署数据或未归档旧同日修订兼容。
+
+
+## PostgreSQL 单列退役（未发布）
+
+`--column-retirement <approval.json>` 只接受 [受控永久退役](../references/controlled-retirement.md#经明确批准的未上线-postgresql-单列退役) 定义的独立批准记录，并绑定受检文件、单文件前向 batch 和已校验的归档重跑回执。仅豁免精确匹配的 POSTGRESQL-GUPG-003；其他方言、表退役、普通删列与正常逆操作保持原规则。JSON 输出 column_retirements 和 column_retirement_errors；无效批准返回 1。时间仅核对记录格式与先后，现场窗口和目标库的首次成功须人工核对，回放不签发执行批准。

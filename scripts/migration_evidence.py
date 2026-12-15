@@ -291,3 +291,70 @@ def read_archive_replay_receipt(path: str, selected: dict[Path, tuple[str, str, 
             else:
                 validate_historical_cases(batch, date, direction)
     return covered
+
+
+def read_column_retirement(path: str, selected: dict[Path, tuple[str, str, str]], covered: set[Path],
+                           replay_path: str | None, *, archive_root: str | None = None) -> dict:
+    """Bind a separately reviewed approval to one complete forward statement.
+
+    Human approval and execution preflight are external evidence, never inferred
+    from a replay receipt. Historical validation does not renew that approval.
+    """
+    from datetime import datetime
+    from sql_guard import mask_literals_and_comments
+
+    record = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(record, dict) or type(record.get("version")) is not int or record["version"] != 1:
+        raise ValueError("expected a version 1 column retirement approval")
+    for key in ("date", "id", "change", "path", "sha256", "table", "column", "preflight_record"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            raise ValueError(f"column retirement is missing {key}")
+    if not re.fullmatch(r"[0-9]{8}", record["date"]):
+        raise ValueError("column retirement date must use YYYYMMDD")
+    datetime.strptime(record["date"], "%Y%m%d")
+    if not re.fullmatch(r"V[0-9]+", record["id"]) or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"]):
+        raise ValueError("column retirement has an invalid batch or digest")
+    if record.get("environment") not in ("development", "test", "staging"):
+        raise ValueError("column retirement requires an explicitly non-production environment")
+    if record.get("never_deployed") is not True or record.get("irreversible") is not True:
+        raise ValueError("column retirement requires never-deployed and irreversible decisions")
+    target, approval = record.get("target"), record.get("approval")
+    for value, keys in ((target, ("instance", "database", "schema")),
+                        (approval, ("by", "role", "source", "text", "approved_at", "expires_at"))):
+        if not isinstance(value, dict) or any(not isinstance(value.get(key), str) or not value[key].strip() for key in keys):
+            raise ValueError("column retirement is missing target identity or explicit approval evidence")
+    moments = [datetime.fromisoformat(approval[key].replace("Z", "+00:00")) for key in ("approved_at", "expires_at")]
+    if any(moment.utcoffset() is None for moment in moments) or moments[0] >= moments[1]:
+        raise ValueError("column retirement approval requires an ordered window with explicit time zones")
+    for key in ("table", "column"):
+        if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", record[key]):
+            raise ValueError("column retirement supports only ordinary lowercase unqualified identifiers")
+    relative = Path(record["path"])
+    if (relative.is_absolute() or relative.as_posix() != record["path"]
+            or any(part in (".", "..") for part in record["path"].split("/"))
+            or relative.parent.name != record["date"] or relative.parent.parent.name != "upgrade"):
+        raise ValueError("column retirement path must identify its exact forward date under the project root")
+    root = archive_project_root(archive_root)
+    file = root / relative
+    if archive_relative_path(file, root, {}) != relative or file.resolve() not in selected:
+        raise ValueError("column retirement file is not the scanned project entry")
+    file = file.resolve()
+    display, sql, dialect = selected[file]
+    if dialect != "postgresql" or sha256(sql.encode("utf-8")).hexdigest() != record["sha256"]:
+        raise ValueError("column retirement digest or dialect differs from the scanned file")
+    if re.findall(r"^-- migration-id: (V[0-9]+)\s*$", sql, re.M) != [record["id"]]:
+        raise ValueError("column retirement migration identity differs from the approved batch")
+    statement = mask_literals_and_comments(sql, "postgresql", preserve_identifiers=True, mark_strings=True)
+    expected = (rf"\s*ALTER\s+TABLE\s+{re.escape(record['table'])}\s+DROP\s+COLUMN\s+"
+                rf"IF\s+EXISTS\s+{re.escape(record['column'])}\s+RESTRICT\s*;\s*")
+    if not re.fullmatch(expected, statement, re.I | re.ASCII):
+        raise ValueError("column retirement requires exactly one approved DROP COLUMN IF EXISTS RESTRICT statement")
+    if not replay_path or file not in covered:
+        raise ValueError("column retirement requires matching verified archive replay evidence")
+    replay = json.loads(Path(replay_path).read_text(encoding="utf-8"))
+    matches = [batch for batch in replay["batches"] if any(Path(member["path"]).resolve() == file for member in batch["files"])]
+    if len(matches) != 1 or len(matches[0]["files"]) != 1:
+        raise ValueError("column retirement must be an independent single-file forward replay batch")
+    return {"file": display, "rule_id": "POSTGRESQL-GUPG-003", "date": record["date"],
+            "batch": record["id"], "change": record["change"], "table": record["table"],
+            "column": record["column"], "sha256": record["sha256"], "state": "approved-column-retirement"}

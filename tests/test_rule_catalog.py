@@ -67,6 +67,8 @@ class RuleCatalogTest(unittest.TestCase):
         self.assertEqual(self.rules["G.KOO.06"]["condition"], generated[0]["condition"])
         self.assertTrue(generated[0]["confirmation_required"])
         self.assertTrue(self.rules["G.KOO.06"]["confirmation_required"])
+        self.assertIn("单表单列", generated[0]["condition"])
+        self.assertIn("--column-retirement", self.postgresql_rules["POSTGRESQL-GUPG-003"]["check"]["detector"])
 
     def test_dialect_differences_are_not_kept_as_common_rules(self) -> None:
         split_sources = {
