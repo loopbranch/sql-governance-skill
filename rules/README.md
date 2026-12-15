@@ -94,4 +94,4 @@ upgrade/rollback 的直接日版目录须为 YYYYMMDD；archive 允许合法中�
 
 ## PostgreSQL 单列退役（v5.1.0）
 
-`--column-retirement <approval.json>` 只接受 [受控永久退役](../references/controlled-retirement.md#经明确批准的未上线-postgresql-单列退役) 定义的独立批准记录，并绑定受检文件、单文件前向 batch 和已校验的归档重跑回执。仅豁免精确匹配的 POSTGRESQL-GUPG-003；其他方言、表退役、普通删列与正常逆操作保持原规则。JSON 输出 column_retirements 和 column_retirement_errors；无效批准返回 1。时间仅核对记录格式与先后，现场窗口和目标库的首次成功须人工核对，回放不签发执行批准。
+`--column-retirement <approval.json>` 只接受 [受控永久退役](../references/controlled-retirement.md#经明确批准的未上线-postgresql-单列退役) 定义的独立批准记录，并绑定受检文件、单文件前向 batch 和已校验的归档重跑回执。批准记录的 `change` 必须与归档中唯一的 `change-id` 一致，不接受逗号分隔的多个编号。仅豁免精确匹配的 POSTGRESQL-GUPG-003；其他方言、表退役、普通删列与正常逆操作保持原规则。JSON 输出 column_retirements 和 column_retirement_errors；无效批准返回 1。时间仅核对记录格式与先后，现场窗口和目标库的首次成功须人工核对，回放不签发执行批准。

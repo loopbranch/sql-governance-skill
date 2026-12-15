@@ -392,7 +392,20 @@ def read_column_retirement(path: str, selected: dict[Path, tuple[str, str, str]]
         raise ValueError("column retirement digest or dialect differs from the scanned file")
     if re.findall(r"^-- migration-id: (V[0-9]+)\s*$", sql, re.M) != [record["id"]]:
         raise ValueError("column retirement migration identity differs from the approved batch")
-    statement = mask_literals_and_comments(sql, "postgresql", preserve_identifiers=True, mark_strings=True)
+    sql = sql.replace("\r\n", "\n")
+    if "\r" in sql:
+        raise ValueError("column retirement requires LF or CRLF line endings")
+    # Only real line comments can bind an approval, even inside a file with nested block comments.
+    comments: set[int] = set()
+    statement = mask_literals_and_comments(sql, "postgresql", preserve_identifiers=True, mark_strings=True,
+                                          line_comment_offsets=comments)
+    changes = [
+        match.group(2).strip(" \t")
+        for match in re.finditer(r"^[ \t]*(--)[ \t]*change-id[ \t]*:(.*)$", sql, re.M)
+        if match.start(1) in comments
+    ]
+    if changes != [record["change"]] or "," in record["change"]:
+        raise ValueError("column retirement requires exactly one change-id matching the approved change")
     expected = (rf"\s*ALTER\s+TABLE\s+{re.escape(record['table'])}\s+DROP\s+COLUMN\s+"
                 rf"IF\s+EXISTS\s+{re.escape(record['column'])}\s+RESTRICT\s*;\s*")
     if not re.fullmatch(expected, statement, re.I | re.ASCII):
