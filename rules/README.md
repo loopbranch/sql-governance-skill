@@ -47,7 +47,50 @@ POSTGRESQL-UPG-005 默认阻断直接改类型。经开发者确认锁影响后�
 
 执行器在前版数据库首次执行时核对目标 schema、同一表和列身份，读取 PostgreSQL 内建类型及长度（如 `format_type(atttypid, atttypmod)`）。不可使用当前基线、回滚 SQL、注释或手写声明猜测旧类型。重复执行继续按归档规则验证。缺少可信执行器或无法确认类型时不得填写该项。脚本摘要、往返结构、数据和语法核验仍然必需。
 
-仅支持普通未引用表名和列名、单动作 ALTER TABLE，原类型为有界 varchar(n)，目标为更大的 varchar(m) 或 text。支持 character varying 同义写法。等宽、缩容、无界来源、USING、混合动作均不放行。回滚中直接改类型一律拒绝，即使提交正常逆操作回执。其他规则独立生效。输出中成功扩容记录为 verified-widening，JSON 的 widenings 和 normal_rollbacks 分开列出。
+仅支持普通未引用表名和列名、单动作 ALTER TABLE，原类型为有界 varchar(n)，目标为更大的 varchar(m) 或 text。支持 character varying 同义写法。等宽、前向缩容、无界来源、USING、混合动作均不放行。成功扩容记录为 `verified-widening`。单独验证前向扩容时，现有回执格式不变。
+
+## PostgreSQL varchar 原长度恢复
+
+仅允许同一批次内唯一匹配的 `varchar(n) → varchar(m) → varchar(n)`，其中 `m > n`。扩为 text 后缩回、普通缩列及其他类型转换仍然阻断。旧的 `operations` 不能授权 PostgreSQL 改类型。
+
+可信执行器在同一隔离库中采集两次 ALTER 前后的实际类型和对象身份。保留版本 1 回执的文件、摘要、方向、方言、语法验证和结构及数据往返校验。在批次的 `widenings` 和 `restorations` 中各记录对应动作，后者不再重复写入 `operations`。以下为批次字段示意，行号从 1 开始，指向单独占一行的完整 ALTER 语句。
+
+```json
+{
+  "widenings": [
+    {"path":"sql/upgrade/20261215/ddl.sql","line":1,"sql":"ALTER TABLE t_asset ALTER COLUMN name TYPE varchar(256);","table":"t_asset","column":"name","relation_oid":16390,"attnum":2,"before":"character varying(64)","after":"character varying(256)"}
+  ],
+  "restorations": [
+    {"path":"sql/rollback/20261215/ddl.sql","line":15,"sql":"ALTER TABLE t_asset ALTER COLUMN name TYPE varchar(64);","table":"t_asset","column":"name","relation_oid":16390,"attnum":2,"before":"character varying(256)","after":"character varying(64)","transactional":true}
+  ]
+}
+```
+
+- `relation_oid` 与 `attnum` 分别为同一数据库中实测的表 OID 和列序号，均为正整数。执行器须确认目标 schema 正确，前后对象身份不变，且能读取整表数据。
+- `transactional` 仅在执行器确认以下三个语句在同一事务内连续执行时记录为 `true`。Liquibase 使用同一事务的回滚 SQL 并关闭语句拆分。评估表锁和缩列开销，保留 `[destructive]` 评审标记。
+- 回滚 DDL 文件仅包含以下保护和一次恢复，可有前置单行注释和空行。锁模式、条件顺序、精确的 `format_type` 结果和原长度必须匹配。允许调整空白、美元标签及简单的异常消息。任意额外命令、提前退出、截断或未识别的保护写法均不能获得此项放行。
+
+```sql
+LOCK TABLE t_asset IN ACCESS EXCLUSIVE MODE;
+DO $restore$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 't_asset'::regclass AND attname = 'name' AND NOT attisdropped
+          AND format_type(atttypid, atttypmod) = 'character varying(256)'
+    ) THEN
+        RAISE EXCEPTION 'Unexpected column definition';
+    END IF;
+    IF EXISTS (SELECT 1 FROM t_asset WHERE char_length(name) > 64) THEN
+        RAISE EXCEPTION 'Values exceed the previous limit';
+    END IF;
+END $restore$;
+ALTER TABLE t_asset ALTER COLUMN name TYPE varchar(64);
+```
+
+成功恢复记录为 `verified-varchar-restore`，JSON 中的 `restorations`、`widenings` 和 `normal_rollbacks` 分开列出。检查器核对受检 SQL 与回执，执行器的身份、实际事务和快照来源由可信流水线保证。禁止手写通过声明。其他规则和归档重跑要求仍独立生效。
+
+本地具备 PostgreSQL 16 工具时，可用非特权账号执行 `RUN_PG_INTEGRATION=1 python3 -m unittest discover -s tests`。测试在临时目录初始化仅监听本地 Unix 套接字的独立实例，并在结束时关闭。
 
 ## 维护规则
 

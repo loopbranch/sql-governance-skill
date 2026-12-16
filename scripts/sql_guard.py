@@ -677,7 +677,13 @@ def inspect_statement(file: str, line: int, statement: str, dialect: str, *, mys
         if pg_type_change or mysql_type_change or re.search(
             r'\balter\s+column\s+[a-z0-9_"]+\s+(?:set\s+data\s+)?type\b', normalized,
         ):
-            add(findings, file, line, f"{'MYSQL' if dialect == 'mysql' else 'POSTGRESQL'}-UPG-005", dialect, "Direct column type modification requires a compatible expand-contract plan", statement)
+            # An inline comment after another statement can share its line. Bind a
+            # PostgreSQL type change to the executable ALTER, not to that comment.
+            change_line = line
+            if dialect == "postgresql":
+                change_line += masked[:len(masked) - len(masked.lstrip())].count("\n")
+            add(findings, file, change_line, f"{dialect.upper()}-UPG-005", dialect,
+                "Direct column type modification requires a compatible expand-contract plan", statement)
         if re.search(r"\balter\s+column\s+[a-z0-9_\"]+\s+set\s+not\s+null\b", normalized):
             add(findings, file, line, f"{'MYSQL' if dialect == 'mysql' else 'POSTGRESQL'}-UPG-008", dialect, "Changing an existing column to NOT NULL is prohibited", statement)
         if dialect == "mysql" and re.search(r"\b(?:modify|change)\s+(?:column\s+)?[a-z0-9_`]+\s+[^,;]+\bnot\s+null\b", normalized):
@@ -795,12 +801,16 @@ def apply_migration_evidence(receipt: str, inputs: list[tuple[str, str]], dialec
             starts[file, line] = line + masked[:leading].count("\n")
             complete.add((file, starts[file, line], statement[leading:] + ";"))
     for item in operations:
-        if item["state"] == "verified-widening" and (item["file"], item["line"], item["sql"]) not in complete:
-            raise ValueError("widening must match one complete executable statement")
-    remaining = [
-        finding for finding in findings
-        if (finding.file, starts.get((finding.file, finding.line), finding.line), finding.rule_id) not in verified
-    ]
+        if item["state"] in {"verified-widening", "verified-varchar-restore"}:
+            if (item["file"], item["line"], item["sql"]) not in complete:
+                raise ValueError("type change must match one complete executable statement")
+    remaining = []
+    for finding in findings:
+        line = finding.line
+        if finding.rule_id != "POSTGRESQL-UPG-005":
+            line = starts.get((finding.file, line), line)
+        if (finding.file, line, finding.rule_id) not in verified:
+            remaining.append(finding)
     return remaining, operations
 
 
@@ -877,6 +887,7 @@ def main() -> int:
             **({"column_retirements": retirements, "column_retirement_errors": retirement_errors} if args.column_retirement else {}),
             **({"normal_rollbacks": [op for op in operations if op["state"] == "normal-rollback"],
                 "widenings": [op for op in operations if op["state"] == "verified-widening"],
+                "restorations": [op for op in operations if op["state"] == "verified-varchar-restore"],
                 "migration_evidence_errors": evidence_errors} if args.migration_evidence else {}),
         }, ensure_ascii=False, indent=2))
     elif findings or operations or evidence_errors or retirements or retirement_errors:

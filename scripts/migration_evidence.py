@@ -22,7 +22,7 @@ INVERSE_RULES = (
 
 
 PG_VARCHAR = r"(?:varchar|character\s+varying)\s*\(\s*([1-9][0-9]{0,7})\s*\)"
-PG_WIDENING = re.compile(
+PG_TYPE_CHANGE = re.compile(
     rf"ALTER\s+TABLE\s+([a-z_][a-z0-9_]{{0,62}})\s+ALTER\s+(?:COLUMN\s+)?"
     rf"([a-z_][a-z0-9_]{{0,62}})\s+(?:SET\s+DATA\s+)?TYPE\s+(text|{PG_VARCHAR})\s*;",
     re.I | re.ASCII,
@@ -36,25 +36,77 @@ def pg_width(value: str) -> int:
     return int(match[1])
 
 
-def verified_widening(action: dict, members: dict, batch: str, dialect: str) -> dict:
+def pg_type_change(action: dict, members: dict, batch: str, dialect: str, direction: str) -> tuple[str, str, str]:
     member, display, sql = members[Path(action["path"]).resolve()]
-    if dialect != "postgresql" or (member["direction"], member["kind"], member["execution"]) != ("upgrade", "ddl", "sql"):
-        raise ValueError(f"{batch}: widening requires PostgreSQL upgrade DDL")
+    if dialect != "postgresql" or (member["direction"], member["kind"], member["execution"]) != (direction, "ddl", "sql"):
+        raise ValueError(f"{batch}: expected PostgreSQL {direction} DDL")
     line, statement = action["line"], action["sql"]
     source = sql.split("\n")
-    match = PG_WIDENING.fullmatch(statement)
+    match = PG_TYPE_CHANGE.fullmatch(statement)
     if (type(line) is not int or not 1 <= line <= len(source) or source[line - 1].strip() != statement
             or not match or (match[1].lower(), match[2].lower()) != (action["table"], action["column"])):
-        raise ValueError(f"{batch}: widening does not match the exact column and statement")
+        raise ValueError(f"{batch}: type change does not match the exact column and statement")
+    return display, sql, match[3]
+
+
+def verified_widening(action: dict, members: dict, batch: str, dialect: str) -> dict:
+    display, _, target = pg_type_change(action, members, batch, dialect, "upgrade")
     old = pg_width(action["before"])
-    if match[3].lower() == "text":
+    if target.lower() == "text":
         if action["after"] != "text":
             raise ValueError(f"{batch}: target type is not text")
-    elif pg_width(action["after"]) != pg_width(match[3]) or pg_width(match[3]) <= old:
+    elif pg_width(action["after"]) != pg_width(target) or pg_width(target) <= old:
         raise ValueError(f"{batch}: expected strict varchar widening")
-    return {"file": display, "line": line, "rule_id": "POSTGRESQL-UPG-005", "batch": batch,
-            "table": action["table"], "column": action["column"], "sql": statement,
+    return {"file": display, "line": action["line"], "rule_id": "POSTGRESQL-UPG-005", "batch": batch,
+            "table": action["table"], "column": action["column"], "sql": action["sql"],
             "before": action["before"], "after": action["after"], "state": "verified-widening"}
+
+
+def guarded_restore(sql: str, action: dict, wide: int, original: int) -> bool:
+    """Accept only a dedicated LOCK + fail-closed DO + ALTER, not keyword matches inside arbitrary SQL."""
+    # Table and column are already restricted to unquoted ASCII identifiers.
+    table, column = action["table"], action["column"]
+    fail = r"RAISE\s+EXCEPTION\s+'[^'$\\%\r\n]+'\s*;"
+    guard = rf"""
+        (?:[ \t]*(?:--[^\r\n]*)?\r?\n)*[ \t]*
+        LOCK\s+TABLE\s+{table}\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE\s*;
+        \s*DO\s+(?P<tag>\$(?:[a-z_][a-z0-9_]*)?\$)\s*
+        BEGIN\s+
+          IF\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+pg_attribute\s+
+            WHERE\s+attrelid\s*=\s*'(?-i:{table})'\s*::\s*regclass\s+
+            AND\s+attname\s*=\s*'(?-i:{column})'\s+AND\s+NOT\s+attisdropped\s+
+            AND\s+format_type\s*\(\s*atttypid\s*,\s*atttypmod\s*\)\s*=\s*
+            '(?-i:character[ ]varying\({wide}\))'\s*
+          \)\s*THEN\s+{fail}\s*END\s+IF\s*;
+          \s*IF\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+{table}\s+
+            WHERE\s+char_length\s*\(\s*{column}\s*\)\s*>\s*{original}\s*
+          \)\s*THEN\s+{fail}\s*END\s+IF\s*;
+        \s*END(?:\s*;\s*|\s+)(?-i:(?P=tag))\s*;
+        \s*(?-i:{re.escape(action["sql"])})\s*
+    """
+    return re.fullmatch(guard, sql, re.I | re.ASCII | re.VERBOSE) is not None
+
+
+def pg_column_identity(action: dict) -> tuple[int, int]:
+    oid, number = action["relation_oid"], action["attnum"]
+    if type(oid) is not int or not 0 < oid < 2**32 or type(number) is not int or not 0 < number < 2**15:
+        raise ValueError("invalid PostgreSQL column identity")
+    return oid, number
+
+
+def verified_restoration(action: dict, members: dict, batch: str, dialect: str, widenings: list[dict]) -> dict:
+    display, sql, target = pg_type_change(action, members, batch, dialect, "rollback")
+    pairs = [item for item in widenings if (item["table"], item["column"]) == (action["table"], action["column"])]
+    if len(pairs) != 1 or pg_column_identity(pairs[0]) != pg_column_identity(action):
+        raise ValueError(f"{batch}: restoration requires one widening of the same PostgreSQL column")
+    original, wide = pg_width(pairs[0]["before"]), pg_width(pairs[0]["after"])
+    if (pg_width(action["before"]), pg_width(action["after"]), pg_width(target)) != (wide, original, original):
+        raise ValueError(f"{batch}: restoration must return to the measured original varchar width")
+    if action.get("transactional") is not True or not guarded_restore(sql, action, wide, original):
+        raise ValueError(f"{batch}: expected transactional lock, type and length guards before restoration")
+    return {"file": display, "line": action["line"], "rule_id": "POSTGRESQL-UPG-005", "batch": batch,
+            "table": action["table"], "column": action["column"], "sql": action["sql"],
+            "before": action["before"], "after": action["after"], "state": "verified-varchar-restore"}
 
 
 def verified_batch(record: dict, selected: dict[Path, tuple[str, str, str]]) -> tuple[str, list[dict]]:
@@ -111,6 +163,16 @@ def verified_batch(record: dict, selected: dict[Path, tuple[str, str, str]]) -> 
             raise ValueError(f"{batch}: duplicate widening")
         seen.add(key)
         results.append(item)
+    restorations = record.get("restorations", [])
+    if not isinstance(restorations, list):
+        raise ValueError(f"{batch}: expected a list of restorations")
+    for action in restorations:
+        item = verified_restoration(action, members, batch, dialect, widenings)
+        key = (item["file"], item["line"])
+        if key in seen:
+            raise ValueError(f"{batch}: duplicate restoration")
+        seen.add(key)
+        results.append(item)
     operations = record["operations"]
     if not isinstance(operations, list):
         raise ValueError(f"{batch}: expected a list of inverse operations")
@@ -126,7 +188,7 @@ def verified_batch(record: dict, selected: dict[Path, tuple[str, str, str]]) -> 
         if rule is None or not statement.endswith(";") or statement.count(";") != 1 or (display, line) in seen:
             raise ValueError(f"{batch}: unsupported or duplicate inverse operation at {display}:{line}")
         if dialect == "postgresql" and rule == "UPG-005":
-            raise ValueError(f"{batch}: rollback cannot directly change a PostgreSQL column type")
+            raise ValueError(f"{batch}: normal rollback cannot directly change a PostgreSQL column type")
         seen.add((display, line))
         results.append({"file": display, "line": line, "rule_id": f"{prefix}-{rule}", "batch": batch,
                         "dialect": dialect, "database_version": record["database_version"], "state": "normal-rollback"})
