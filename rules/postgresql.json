@@ -703,7 +703,7 @@
       "source": [
         "G.UPG.05"
       ],
-      "name": "PostgreSQL 仅允许已验证的 varchar 前向扩容直接改类型",
+      "name": "PostgreSQL 仅允许已验证的 varchar 扩容及受保护的原长度恢复直接改类型",
       "level": "prohibition",
       "gate": "block",
       "scope": [
@@ -712,16 +712,16 @@
       "dialects": [
         "postgresql"
       ],
-      "condition": "默认阻断直接 ALTER COLUMN TYPE。仅升级 DDL 经可信迁移回执证明原类型为 varchar(n)，目标为 varchar(m) 且 m > n 或 text 时允许。回滚直接改类型始终阻断，正常逆操作回执不能豁免。仍需确认锁影响。",
+      "condition": "默认阻断直接 ALTER COLUMN TYPE。可信迁移回执可证明 varchar(n) 扩至 varchar(m) 且 m > n 或扩至 text。只有同批同列的有界 varchar 扩容可恢复到实测原长度，须证明同一事务内先取得 ACCESS EXCLUSIVE 表锁，核对扩容后的类型并在存在超长值时拒绝回滚，且结构和数据往返一致。普通逆操作回执不适用，仍需确认锁影响。",
       "check": {
         "kind": "static",
-        "detector": "sql_guard.py 检查类型变更，migration_evidence.py 核验升级方向、原类型、目标类型、语句及回放证据。"
+        "detector": "sql_guard.py 绑定完整可执行语句，migration_evidence.py 核验文件摘要、方向、对象身份、实测类型、回滚保护和往返证据。"
       },
       "examples": {
-        "positive": "可信升级回执证明 varchar(64) 扩为 varchar(256) 或 text",
+        "positive": "可信回执证明 varchar(64) 扩为 varchar(256)，在锁内核对类型及数据长度后原样恢复为 varchar(64)",
         "negative": "ALTER TABLE t ALTER COLUMN name TYPE varchar(64); -- 原类型为 text"
       },
-      "remediation": "提供精确绑定的扩容回执并评估锁影响，其他变更采用兼容迁移。禁止在回滚中直接缩容。",
+      "remediation": "提供 widenings 回执，恢复原长度时另提供同批 restorations 和规定的锁内保护。评估锁影响，其他变更采用兼容迁移。",
       "confirmation_required": true
     },
     {

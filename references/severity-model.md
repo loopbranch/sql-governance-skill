@@ -24,5 +24,6 @@
 - `not-applicable`：有证据表明规则不适用。
 - `exception`：仅当规则允许例外，且批准范围、理由、批准人/角色、有效期和链接齐全。
 - `normal-rollback`：可信测试证明同批升级和回滚后结构、数据恢复，且逆操作精确匹配已执行脚本。PostgreSQL 直接改类型不适用。其他正常逆操作按适用方言完成语法验证后不计入破坏性变更 Block。
+- `verified-widening` 表示可信执行器已验证 PostgreSQL 有界 varchar 前向扩容。`verified-varchar-restore` 仅适用于同批同列的有界扩容，在锁内检查通过后恢复实测原长度。两项分别核验，见 [配对条件](../rules/README.md#postgresql-varchar-原长度恢复)。
 
 报告中的总门禁结论按最严重项聚合：Block（含 confirmation-required、dialect-required） > Warn > Info > Pass。
