@@ -57,7 +57,7 @@ changelog/
 
 ## 5. context
 
-- 仅允许 `dev`、`sit`、`poc`、`uat`、`prod`。
+- 仅允许 `dev`、`sit`、`poc`、`poc_ext`、`uat`、`prod`。
 - 每个 changeSet 至多设置一个 context。省略 context 表示所有环境执行。
 - 仅环境差异数据可以使用 context。禁止自定义 context，例如 `seed` 或 `catalog-upgrade`。
 - 禁止用 context 静默跳过必须执行的迁移。

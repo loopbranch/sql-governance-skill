@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Liquibase context 允许列表新增 `poc_ext`。
+
 ### Changed
 
 - 收紧 Liquibase 评审规则。context 移除 `demo`，每个大版本只使用一个 XML 和一个 tag，并保护已合入、已发布或已执行的 changeSet。
