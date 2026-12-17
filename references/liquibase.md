@@ -12,10 +12,10 @@ changelog/
 ```
 
 - `master.xml` 只写 `<include>`，禁止放置 `<changeSet>` 或使用 `<includeAll>`。
-- 每个版本只使用一个 `changelog_{version}.xml`，该版本的业务 changeSet 集中归档在同一个文件。
-- 未明确要求开启新版本时，先检查 `master.xml` 的最后一个版本文件。若该版本尚未发布且版本 tag 尚未执行，把新的 changeSet 追加到该文件末尾的 `tagDatabase` 之前。
-- 没有可追加的版本文件、最新版本已发布、版本 tag 已执行或状态无法确认时，先向开发者确认是否开启新版本及版本号，再写入迁移。明确指定新版本及版本号时，按指定版本创建文件。
-- 新版本文件追加到入口末尾。已发布的 include 路径和顺序不得调整。
+- 每个大版本仅使用一个 `changelog_{version}.xml` 和一个同版本 tag，该版本的业务 changeSet 集中写入同一个 XML。Liquibase 不设补丁版本，禁止为补丁单独创建 XML 或 tag。例如 `v26.12.0` 对应 `changelog_v26.12.0.xml`，该大版本内不得新增 `changelog_v26.12.1.xml`。
+- 确认 `master.xml` 的最后一个大版本尚未发布且版本 tag 尚未执行后，将新 changeSet 追加到该文件末尾的 `tagDatabase` 之前，并按第 8 节保留已有内容。
+- 最后一个大版本已发布、tag 已执行、状态无法确认，或没有可追加版本时，先向开发者确认下一大版本号，再创建新文件。bug 修复也按此规则归档。
+- 新大版本文件追加到入口末尾。保留既有 include 的路径和顺序，历史文件和 tag 沿用原身份。
 - SQL 必须内嵌在 `<sql>` 中。禁止使用 `<sqlFile>` 或独立 `.sql` 文件承载 Liquibase 变更。
 - `logicalFilePath` 用于确定 changeSet 身份，写入后不得修改或删除。新 schema 无需设置该属性。
 - 目录位置按各仓库实际结构调整，上述入口与组织规则仍适用。
@@ -57,7 +57,7 @@ changelog/
 
 ## 5. context
 
-- 仅允许 `dev`、`sit`、`poc`、`uat`、`prod`、`demo`。
+- 仅允许 `dev`、`sit`、`poc`、`uat`、`prod`。
 - 每个 changeSet 至多设置一个 context。省略 context 表示所有环境执行。
 - 仅环境差异数据可以使用 context。禁止自定义 context，例如 `seed` 或 `catalog-upgrade`。
 - 禁止用 context 静默跳过必须执行的迁移。
@@ -88,9 +88,10 @@ changelog/
 
 ## 8. 不可变性与 checksum
 
-- 已执行的 changeSet，其 ID、作者、SQL、回滚、文件路径和 `logicalFilePath` 均不得修改。
-- 修正时新增 changeSet，写入反向或补充 SQL。
-- 禁止使用 `clear-checksums` 或 `validCheckSum` 绕过校验。
+- changeSet 一旦出现在目标主干、已发布版本或任一环境的执行账本中，即必须保留。执行状态无法确认时，按不可修改处理。
+- 禁止修改、删除、移动或重排受保护的 changeSet。保留 ID、作者、SQL（含注释）、回滚、前置条件、context、其他执行属性、文件路径和 `logicalFilePath`。版本 tag 同样受保护。
+- 评审时，对照目标主干的 Git 比较基准及可核实的发布、执行记录，逐项比较已有 changeSet 和 include。发现改写已有记录时阻断评审。修正时新增 changeSet 写入补充或反向 SQL，按第 1 节选择大版本。
+- 禁止使用 `clear-checksums`、`validCheckSum` 或改写账本绕过校验。
 - Liquibase 使用 MD5 checksum 检测变更。checksum 变化时核查 changeSet 内容和 Liquibase 校验算法版本。安全校验应使用独立机制。[Liquibase 官方 checksum 说明](https://docs.liquibase.com/community/user-guide-5-0-5/what-is-a-changeset-checksum)
 
 ## 9. precondition
@@ -101,17 +102,17 @@ changelog/
 
 ## 10. 评审检查清单
 
-- [ ] 每个版本只有一个文件，新增 changeSet 已按第 1 节归档。
+- [ ] 每个大版本只有一个 XML 和一个 tag，新增 changeSet 已按第 1 节归档，未新增补丁版本。
 - [ ] 业务 ID 符合 `{feature}-{seq}`，`seq` 在同一 schema 内唯一。
 - [ ] `author` 为更改人姓名拼音。
 - [ ] 一个 changeSet 只操作一张表或一个对象，DDL 和 DML 分开。
 - [ ] 非 tag changeSet 有 `<comment>` 和可执行的 `<rollback>`。
 - [ ] 版本文件末尾有 `tagDatabase`。
-- [ ] context 使用允许列表中的单一值。
+- [ ] context 仅用于环境差异数据，并使用第 5 节允许的单一值。
 - [ ] SQL 内嵌，未使用 `<sqlFile>` 或独立 `.sql` 文件。
 - [ ] SQL 符合目标方言，PostgreSQL 不含 MySQL 专有语法。
 - [ ] 表、列、索引的命名与适用的注释要求均符合规范。
-- [ ] 已执行的 changeSet 保持原样。
+- [ ] 已对照目标主干及可核实的发布、执行记录，已有 changeSet、版本 tag 和 include 保持原样。
 - [ ] 已完成 upgrade → rollback 往返验证。
 
 ## 11. 通用版本文件骨架
